@@ -7,7 +7,11 @@
 # =====================================================================================================
 minimum_pre_commit_version: 4.5.1
 # run `pre-commit autoupdate --freeze` to update all hooks
-default_install_hook_types: [pre-commit, post-checkout]
+default_install_hook_types: [pre-commit, pre-push, post-checkout, post-merge, post-rewrite]
+# a hook runs only at commit unless it names its stages: without this it would run at every installed stage, so each
+# push would lint again every file it changes. A hook whose own manifest names stages isn't covered by this, so
+# typos, trailing-whitespace, end-of-file-fixer and check-added-large-files say stages: [pre-commit] themselves.
+default_stages: [pre-commit]
 repos:
   # package management
   - repo: local
@@ -33,8 +37,8 @@ repos:
         verbose: true
 
       - id: sync-dependencies-post-checkout
-        name: ensure python dependencies are up to date during checkouts
-        stages: [post-checkout]
+        name: ensure python dependencies are up to date after checkouts, merges and rebases
+        stages: [post-checkout, post-merge, post-rewrite]
         entry: bash -c 'uv sync --frozen'
         pass_filenames: false
         language: system
@@ -43,10 +47,11 @@ repos:
 
   # Reformatting (should generally come before any file format or other checks, because reformatting can change things)
   - repo: https://github.com/crate-ci/typos
-    rev: 12ffd4a04b4893ab75db66a59aaad2d996c3e982  # frozen: v1
+    rev: 8b391c196c2711a727fc315f8746b2257df46920  # frozen: v1.53.0
     hooks:
       - id: typos
-        args: [--write-changes, --force-exclude, --config, .config/_typos.toml]
+        stages: [pre-commit]
+        args: [--force-exclude, --config, .config/_typos.toml]
         exclude: |
           (?x)^(
               .*\.min.js|
@@ -57,20 +62,22 @@ repos:
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       - id: trailing-whitespace
+        stages: [pre-commit]
         exclude: |
           (?x)^(
               .*/vendor_files/.*|
-              .*tests/.*/__snapshots__/.*|
+              .*tests/.*/__[^/]*snapshots[^/]*__/.*|
               (?:.*/)?generated/.*|
           )$
       - id: end-of-file-fixer
+        stages: [pre-commit]
         # the XML formatter hook doesn't leave a blank line at the end, so excluding XML files from this hook to avoid conflicts
         exclude: | # the extra trailing newline in the pull request template makes it easier to click there in the github console. The CLI that programmatically generates devcontainer-lock.json always ends the file incompatible with this hook.
           (?x)^(
               \.github/pull_request_template.md|
               template/\.github/pull_request_template.md|
               (?:.*/)?generated/.*|
-              .*tests/.*/__snapshots__/.*|
+              .*tests/.*/__[^/]*snapshots[^/]*__/.*|
               .devcontainer/devcontainer-lock.json|
               .*\.copier-answers\.yml(\.jinja(-base)?)?|
               .*\.xml|
@@ -106,7 +113,7 @@ repos:
         # TODO: get template YAML and MD files more in line with prettier expectations so we can start using prettier on those too
         exclude: |
           (?x)^(
-              .*/__snapshots__/.*|
+              .*/__[^/]*snapshots[^/]*__/.*|
               .*/vendor_files/.*|
               template/.*|
           )$
@@ -119,7 +126,7 @@ repos:
       - id: xml-formatter
         exclude: |
           (?x)^(
-              .*/__snapshots__/.*|
+              .*/__[^/]*snapshots[^/]*__/.*|
               .*/vendor_files/.*|
               .*\.svg|
               .*\.wxs|  # formatter sorts attributes and joins multi-line ones, making the Windows installer files hard to read
@@ -130,6 +137,7 @@ repos:
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       - id: check-added-large-files
+        stages: [pre-commit]
         args: ["--maxkb=123"]
         exclude: (uv.lock)|(pnpm-lock.yaml)
       - id: check-json
@@ -159,13 +167,13 @@ repos:
       - id: check-case-conflict
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: c4654a7e007c9619a5eb63c39a456572a0fa1851  # frozen: 0.38.0
+    rev: 5cd68003238a7d47422b94d96a5fa492667cc92c  # frozen: 0.40.0
     hooks:
       - id: check-github-workflows
-      - id: check-jsonschema
-        name: check taskfiles
+      - id: check-taskfile
         # Task itself silently ignores unknown keys, so a typo'd key is only caught by the schema.
-        args: [--schemafile, 'https://taskfile.dev/schema.json']
+        # The schema is vendored inside check-jsonschema, so the hook makes no network request; the
+        # override widens the hook's default (root Taskfile only) to the included taskfiles.
         files: ^(Taskfile\.yaml|(template/)?\.config/taskfiles/[^/{]+\.yaml)$
 
   - repo: https://github.com/maresb/check-json5
@@ -187,6 +195,11 @@ repos:
         entry: found copier update rejection files; review them and remove them
         language: fail
         files: "\\.rej$"
+      - id: no-nested-conftest
+        name: no conftest.py below a test suite's top folder
+        entry: found a conftest.py nested below tests/<suite>/. Nested conftest files make it harder to tell where a test's fixtures come from and what autouse behavior runs around it; put shared fixtures in the suite's own tests/<suite>/conftest.py, or in the test module or class that uses them
+        language: fail
+        files: "(^|/)tests/[^/]+/.+/conftest\\.py$"
 
   # Safety/Security Issues
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -302,6 +315,39 @@ repos:
         entry: '^\s*(async\s+)?def test_(_|\w*[^_]_(Then|When)_)'
         language: pygrep
         files: (^|/)test_[^/]*\.py$
+      - id: no-mock-assert-with-only-any
+        name: "use the matching assertion without arguments (assert_called_once(), assert_called(), assert_awaited_once() or assert_awaited()) instead of asserting a mock call whose arguments are all ANY, or add `# lint-ignore: no-mock-assert-with-only-any # <reason>` to the call"
+        # A call asserted with nothing but positional ANYs checks only how many arguments were passed, which reads as a
+        # value check that isn't there. The replacement keeps the rest of what the assertion checked:
+        # assert_called_once_with becomes assert_called_once, assert_called_with and assert_any_call become assert_called,
+        # assert_awaited_once_with becomes assert_awaited_once, and assert_awaited_with and assert_any_await become
+        # assert_awaited. When the argument count is what the test is about, the suppression comment can go
+        # on any line of the call, and must be followed by its reason, of at least two words (ASCII only, since pygrep
+        # matches as bytes), as a separate `# <reason>` comment, spaced exactly as in the hook's name since no formatter
+        # normalizes it. Other comments inside the call don't stop the check.
+        entry: '\.assert_(called_once_with|called_with|any_call|awaited_once_with|awaited_with|any_await)\((?:\s|#(?! lint-ignore: no-mock-assert-with-only-any # (?=[^\n]*\w[^\w\n]+\w)\S)[^\n]*\n)*(?:(?:\w+\.)*ANY\b(?:\s|#(?! lint-ignore: no-mock-assert-with-only-any # (?=[^\n]*\w[^\w\n]+\w)\S)[^\n]*\n)*(?:,(?:\s|#(?! lint-ignore: no-mock-assert-with-only-any # (?=[^\n]*\w[^\w\n]+\w)\S)[^\n]*\n)*)?)+\)(?![^\n]*# lint-ignore: no-mock-assert-with-only-any # (?=[^\n]*\w[^\w\n]+\w)\S)'
+        language: pygrep
+        args: [--multiline]
+        types: [python]
+      - id: coverage-pragma-needs-reason
+        name: "write a coverage pragma with its reason as a separate comment, exactly as `# pragma: no cover # <reason>`, `# pragma: no branch # <reason>` or `# pragma: exclude file # <reason>`"
+        # .config/.coveragerc honors these pragmas only in that exact form, so one without a reason, or spelled any of the
+        # other ways coverage's own defaults accept (no colon, upper case, `nocover`), excludes nothing and shows up only as
+        # missed lines. This names the line instead. The reason must hold at least two words, as for `# lint-ignore:`.
+        # A word is ASCII letters, digits and underscores only: pre-commit matches a pygrep entry as bytes, so `\w` can't
+        # match anything else, and .config/.coveragerc counts words the same way so the two agree.
+        entry: '(?!# pragma: (?:no cover|no branch|exclude file) # (?=[^\n]*\w[^\w\n]+\w)\S)(?i:#\s*pragma[:\s]?\s*(?:no\s*cover|no\s*branch|exclude file))'
+        language: pygrep
+        types: [python]
+        # coverage never measures test code, so a pragma there excludes nothing
+        exclude: (^|/)tests/
+      - id: helpers-before-tests
+        name: "put a test module's and each test class's helpers (fixtures, functions, constants, other classes) before its first test case, or add `# lint-ignore: helpers-before-tests # <reason>` at the end of the line reported for one"
+        # A reader opening a test file or class finds everything its tests rely on before the tests themselves. A
+        # helper only some tests need may belong with them in a `Test...` class, or in a test file of their own.
+        entry: python3 .config/hooks/check_helpers_before_tests.py
+        language: system
+        files: (^|/)test_[^/]*\.py$
 
   - repo: local
     hooks:
@@ -392,5 +438,15 @@ repos:
         name: compute devcontainer context hash
         entry: bash -c "python3 .github/workflows/hash_git_files.py . --for-devcontainer-config-update"
         files: (.*.lock)|(.*pnpm-lock.yaml)|(.*hash_git_files.py)|(.devcontainer/.*)|(\.pre-commit-config.yaml)
+        pass_filenames: false
+        language: system
+
+      - id: pr-branch-up-to-date
+        # When pushing to an open pull request's branch anyway, bring it up to date with its base first. See the
+        # script's docstring.
+        name: refuse pushing an open pull request's branch while it is behind its base
+        entry: python3 .config/hooks/check_pr_branch_up_to_date.py
+        stages: [pre-push]
+        always_run: true
         pass_filenames: false
         language: system

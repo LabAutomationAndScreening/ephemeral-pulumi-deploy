@@ -38,8 +38,9 @@ $CU new-questions [repo] --ref REF    # questions REF's copier.yml asks that are
 $CU update [repo] [--ref REF] [--data K=V ...]   # the repo's update task, --data forwarded and verified
 $CU conflicts [repo]                  # `task prune-copier-rejects`, then the .rej files left
 $CU capture-rej FILE.rej --root .     # report schema rejFile object, contents verbatim
+$CU deleted-files [repo]              # files the update deleted, each marked edited or not
 $CU lint [repo]                       # uv sync each project, then the all-files hook run as CI runs it
-$CU commit [repo] --draft D --message-file M [--approved FILE ...] [--skip HOOK ...]
+$CU commit [repo] --draft D --message-file M [--approved FILE ...] [--approved-answer NAME ...] [--skip HOOK ...]
 $CU report [repo] DRAFT.json          # validate, write tmp/copier-update-report-*.json + .html
 $CU pr [repo] --title T --body-file F   # push, then the draft PR command for you to run
 $CU comment-report [repo] --report R     # once the PR is open, post the report on it
@@ -48,8 +49,13 @@ $CU comment-report [repo] --report R     # once the PR is open, post the report 
 Every verb prints JSON. Do not re-derive by hand what a verb gives you, especially `.rej`
 contents: retyping is where truncation and whitespace damage creep in.
 
+Files only you read and pass to a verb (the draft, a secret answers file, the commit message and
+the PR body) go in `<work>`, which is `copier-update-<repo name>/` in your scratchpad: they are
+done with once this update is, and `/backport-copier-change` runs this skill for several repos in
+one session. The report and `copier-update-aborted.json` stay in `<repo>/tmp/`.
+
 In a GitHub Codespace, pass `--stored-gh-credentials` to `refs`, `new-questions`, `update`,
-`pr` and `comment-report`. The injected `GITHUB_TOKEN` only reaches the codespace's own repo; the flag drops
+`deleted-files`, `pr` and `comment-report`. The injected `GITHUB_TOKEN` only reaches the codespace's own repo; the flag drops
 it (and `GH_TOKEN`) so git and gh fall back to the credentials `gh auth login` stored.
 
 ## Arguments
@@ -80,7 +86,10 @@ Any decision not covered by an argument is asked interactively, unless `--headle
   `--data KEY=VALUE` on the update, never through Edit, sed or a follow-up commit. To change
   an existing answer, rerun the update with `--data`.
 - **Every new template question gets a decision before copier runs**, with a confidence,
-  the same way a `.rej` resolution does (Step 2). Accepting the default is a decision too.
+  the same way a `.rej` resolution does (Step 2), recorded in the draft's
+  `copier.new_answers`. Accepting the default is a decision too: the update task runs copier
+  with `--defaults`, so copier saves a default without asking, and `commit` refuses an
+  answer the update added that `copier.new_answers` doesn't list.
 - **The repo side wins by default.** A `.rej` hunk is a repo edit copier could not
   re-apply, so the default is to restore it by hand. Let the template's new text stand
   instead only when the region is clearly template-owned boilerplate (CI, lint config,
@@ -89,7 +98,8 @@ Any decision not covered by an argument is asked interactively, unless `--headle
   every resolution. If any is `medium` or `low`, show the user both sides and your reasoning
   with AskUserQuestion and wait. `commit` refuses while such a resolution exists, or one
   flagged `needs_review` (a `.rej` left `pending`, a file deferred), unless it is passed with
-  `--approved FILE` after the user decided.
+  `--approved FILE` after the user decided. A new question's answer below high confidence
+  holds the commit the same way until it is passed with `--approved-answer NAME`.
 - **`task prune-copier-rejects` runs before any triage.** It deletes `.rej` files whose
   target is unchanged in git (false positives, such as a hunk the repo already has).
 - **One update commit, then one commit per hand-made fix.** The update commit holds copier's
@@ -165,8 +175,8 @@ $CU new-questions <repo> --ref "$TO_REF"
 ```
 
 Always run this, even for a ref you expect to be a small change. For each entry in `new`,
-decide the answer for this repo and record the decision and a confidence in
-`<repo>/tmp/draft.json`. Each entry carries `has_default` and the question's `spec`, its
+decide the answer for this repo and record it in `<work>/draft.json` under
+`copier.new_answers` (shape below). Each entry carries `has_default` and the question's `spec`, its
 settings as written in copier.yml (`type`, `help`, `default`, `choices`, `when`, `secret`):
 
 - **Has a default:** read `help`, `when` and the default, which may be a Jinja expression
@@ -182,8 +192,17 @@ settings as written in copier.yml (`type`, `help`, `default`, `choices`, `when`,
 
 Every answer that is not the default becomes a `--data name=value` flag. A question with no
 default and no `--data` answer makes `update` refuse to run. For `secret: true` questions,
-write the value to a `--data-file` under `<repo>/tmp/` instead, and delete it afterwards. If
+write the value to a `--data-file` at an absolute path in `<work>` instead, and delete it afterwards. If
 `removed` is non-empty, tell the user: copier drops those answers.
+
+Each `copier.new_answers` entry is `{name, value, is_default, reason, confidence, secret}`:
+`value` is the answer as copier saves it (for a default that is a Jinja expression, read it
+from the answers file after Step 3), `reason` the evidence in the repo for it, and
+`confidence` as decided above. The report is posted on the PR, so a `secret: true`
+question's `value` is `"<secret>"` and its `reason` says only that the value went in
+through `--data-file`. The `copier` object needs `src_path` (the answers file's
+`_src_path`), `from_version` (`from_ref` above) and `to_version` (`TO_REF`, or the latest
+tag) from the start, since `commit` checks the draft against the schema.
 
 ### Step 3: Run the update
 
@@ -195,7 +214,9 @@ Output: `{ command, copier_version, returncode, stdout, stderr, from_version, to
 answers_changed, conflicts }`, all of which go into the report. `command` shows which path
 ran: `task ...`, or the task's copier line plus `--data`. `update` fails if a `--data` value
 did not reach the answers file. On a non-zero `returncode`, read `stderr`, fix the cause and
-rerun; never hand-apply part of an update.
+rerun; never hand-apply part of an update. A key in `answers_changed` that the answers file
+didn't have before and `new` didn't list (a question whose `when` now holds) still needs a
+decision and a `copier.new_answers` entry.
 
 Copier sometimes stages a change and then reverses it in the working tree (seen as `MM` in
 `git status`, such as a footer removed in the index and restored on disk). Judge the
@@ -232,13 +253,16 @@ ask. For each file in `rej_files`:
 3. Apply the decision with Edit, run `$CU capture-rej <path> --root <repo>` **before**
    deleting the `.rej`, then delete it. Append the captured object, with the `disposition`
    that says what became of its hunks (`pending` while undecided), and the decision
-   (strategy, reason, confidence) to `<repo>/tmp/draft.json`.
+   (strategy, reason, confidence) to `<work>/draft.json`.
 
 Then check the files the update deleted, which no `.rej` reports: copier removes every file
 the old template had and the new one doesn't, whether or not the repo had edited it.
-`git diff HEAD --diff-filter=D --name-only` lists them, and `git log --oneline -- <file>`
-shows whether any commit besides template updates touched each one. A file the repo never
-edited stays deleted, with no draft entry. For a file the repo did edit, decide as for a
+`$CU deleted-files <repo>` lists them. It renders the template version the repo was on with
+the saved answers and marks each file `edited` unless the repo's pre-update file matches
+that render. Don't judge edits from commit history: a repo edit hand-merged while resolving
+an earlier update's `.rej` sits inside that update's commit. Each entry's `commits` only
+helps work out what the edits were. If the verb fails, treat every deleted file as edited.
+A file not marked `edited` stays deleted, with no draft entry. For an edited file, decide as for a
 `.rej` and record it in the draft with `conflict_type: "delete/modify"`: let the deletion
 stand (`deleted`, and the repo's edits go with it), or restore the repo's file with
 `git restore --source=HEAD --staged --worktree -- <file>` (`kept_deleted`) when the repo
@@ -246,30 +270,31 @@ still needs it. When the template renamed the file (a new file from the template
 it), carry the repo's edits into the new file instead (`manual_merge`, with
 `renamed_from`).
 
-Always add an answers-file entry (`is_answers_file: true`, `resolution_strategy:
-"regenerated"`), so the draft is never empty on a clean update. Its `reason` lists each new
-question's answer and why, except a `secret: true` question's value: the report is posted on
-the PR, so for that question it says only that the value went in through `--data-file`, and
-`description` doesn't name the value either. Its `confidence` is the lowest confidence among
-those answers (`high` when there were none), so `commit` holds an unapproved answer exactly
-as it holds an unapproved `.rej` resolution.
+The answers file never gets a `resolutions` entry: copier leaves it out of the patch it
+applies and rewrites it whole, so it can't conflict, and its new answers are already in
+`copier.new_answers`. When copier applied the update cleanly, `resolutions` stays empty.
 
-A clean update's draft, for the shape (field names and allowed values are in
-`report.schema.json`; `commit` and `report` name any field that's wrong):
+A clean update's draft that answered one new question, for the shape (field names and
+allowed values are in `report.schema.json`; `commit` and `report` name any field that's
+wrong):
 
 ```json
 {
-  "resolutions": [
-    {
-      "filename": ".config/.copier-answers.yml",
-      "is_answers_file": true,
-      "description": "Copier moved _commit from v0.2.4 to v0.2.5; no answer changed.",
-      "resolution_strategy": "regenerated",
-      "reason": "Copier owns this file, and the update asked no new question.",
-      "confidence": "high",
-      "status": "resolved"
-    }
-  ]
+  "copier": {
+    "src_path": "gh:example-org/example-template",
+    "from_version": "v0.2.4",
+    "to_version": "v0.2.5",
+    "new_answers": [
+      {
+        "name": "use_windows_in_ci",
+        "value": false,
+        "is_default": true,
+        "reason": "No workflow or README mentions Windows; every CI job runs on ubuntu.",
+        "confidence": "high"
+      }
+    ]
+  },
+  "resolutions": []
 }
 ```
 
@@ -287,16 +312,18 @@ yet). Hooks that rewrite files (`modifying_hooks`: formatters, lock files, the d
 hash) are the mechanical fixes. Rerun until only `failed_hooks` that need a hand-made fix
 remain, or none.
 
-Write the commit message to `<repo>/tmp/commit-message.txt`, in the repo's commit style.
+Write the commit message to `<work>/commit-message.txt`, in the repo's commit style.
 The subject names the template and version range, and the body has one line per resolved
 file naming its strategy, then a line naming any mechanical fixes. Then:
 
 ```bash
-$CU commit <repo> --draft <repo>/tmp/draft.json --message-file <repo>/tmp/commit-message.txt
+$CU commit <repo> --draft <work>/draft.json --message-file <work>/commit-message.txt
 ```
 
 It refuses while any resolution is below high confidence or flagged `needs_review` (rerun
-with `--approved FILE` for each one the user decided), refuses a message whose first
+with `--approved FILE` for each one the user decided), while an answer the update added to
+the answers file has no `copier.new_answers` entry, or while a new answer is below high
+confidence (rerun with `--approved-answer NAME` for each one the user decided), refuses a message whose first
 paragraph spans more than one line (git would join it into one long subject; put a blank line
 after the subject), stages everything except `tmp/`, and refuses staged `.rej`/`.orig` files,
 conflict markers and `node_modules` paths. If hooks still block the commit, rerun it with one `--skip <hook id>`
@@ -314,14 +341,15 @@ cover them, a template render) and record each command and its result for the re
 
 ### Step 7: Write the report
 
-Build the report from the draft to match `report.schema.json` (`schema_version: "1.0.0"`,
+Build the report from the draft to match `report.schema.json` (`schema_version: "2.0.0"`,
 `operation: "copier-update"`):
 
 - `project`: `git remote get-url origin`.
 - `project_commit`: `{sha, name}` of HEAD before the update commit. `report` lists the commits after it as the
   update's own (`commits`, shown on the PR comment), so run `report` before anything else is committed.
 - `copier`: `src_path`, `answers_file`, `from_version`/`to_version`, `copier_version`,
-  `answers_changed` from the `update` output; `to_commit.name = TO_REF`; `conflict_mode: "rej"`.
+  `answers_changed` from the `update` output; `to_commit.name = TO_REF`; `conflict_mode: "rej"`;
+  `new_answers` from Step 2.
 - `resolved_by`: the model you are.
 - `summary`: one paragraph naming the update commit and each fix commit.
 - `resolutions`: the draft entries, each with `verification` from Step 6, an object:
@@ -329,7 +357,7 @@ Build the report from the draft to match `report.schema.json` (`schema_version: 
   or `not_run`). `reason` is the why, not a restatement of the change.
 
 ```bash
-$CU report <repo> <repo>/tmp/draft.json
+$CU report <repo> <work>/draft.json
 ```
 
 On a misnamed or missing field, or a value that isn't one of its allowed ones, nothing is
@@ -340,11 +368,11 @@ paths, so ask first.
 ### Step 8: Hand off
 
 With `--pr`: fill the repo's PR template (`.github/pull_request_template.md`) into
-`<repo>/tmp/pr-body.md`. Every section is answered for this update, never left as the bare
+`<work>/pr-body.md`. Every section is answered for this update, never left as the bare
 template. Then:
 
 ```bash
-$CU pr <repo> --title "<title in the repo's PR title style>" --body-file <repo>/tmp/pr-body.md
+$CU pr <repo> --title "<title in the repo's PR title style>" --body-file <work>/pr-body.md
 ```
 
 It pushes the branch and prints the `gh pr create --draft …` `command`: run it. Once the PR is
