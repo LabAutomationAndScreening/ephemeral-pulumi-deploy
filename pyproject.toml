@@ -46,12 +46,12 @@ dev = [
 
 
     # Managed by upstream template
-    "pyright>=1.1.414",
+    "pyright==1.1.414",
     "pyrefly==1.4.0",
-    "pytest>=9.1.1",
+    "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "pytest-randomly>=5.0.0",
-    "mutmut>=3.8.0",
+    "pytest-randomly>=5.1.0",
+    "mutmut>=3.9.0",
 ]
 
 [tool.setuptools]

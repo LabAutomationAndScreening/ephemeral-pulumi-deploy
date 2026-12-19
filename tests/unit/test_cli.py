@@ -347,30 +347,28 @@ def test_Given_stack_without_outputs__When_outputs_with_json__Then_prints_empty_
     assert stdout == "{}\n"
 
 
-@pytest.fixture
-def fake_org_managed_aws_account(monkeypatch: pytest.MonkeyPatch, faker: Faker) -> Iterator[None]:
-    monkeypatch.delenv("AWS_PROFILE", raising=False)
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    monkeypatch.setenv("AWS_SESSION_TOKEN", "testing")
-    monkeypatch.setenv("AWS_DEFAULT_REGION", utils_module.DEFAULT_AWS_HOME_REGION)
-    with mock_aws():
-        ssm_client = boto3.client("ssm", region_name=utils_module.DEFAULT_AWS_HOME_REGION)
-        _ = ssm_client.put_parameter(Name=ORG_MANAGED_STATE_BUCKET_PARAMETER, Value=faker.slug(), Type="String")
-        _ = ssm_client.put_parameter(Name=ORG_MANAGED_STATE_KMS_KEY_PARAMETER, Value=faker.pystr(), Type="String")
-        yield
-
-
-def _cli_log_messages(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
-    return [
-        record.getMessage()
-        for record in caplog.records
-        if record.name == cli_module.logger.name and record.levelno == level
-    ]
-
-
-@pytest.mark.usefixtures(fake_org_managed_aws_account.__name__)
 class TestGivenNoStackWithRequestedName:
+    @pytest.fixture(autouse=True)
+    def _fake_org_managed_aws_account(self, monkeypatch: pytest.MonkeyPatch, faker: Faker) -> Iterator[None]:
+        monkeypatch.delenv("AWS_PROFILE", raising=False)
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+        monkeypatch.setenv("AWS_SESSION_TOKEN", "testing")
+        monkeypatch.setenv("AWS_DEFAULT_REGION", utils_module.DEFAULT_AWS_HOME_REGION)
+        with mock_aws():
+            ssm_client = boto3.client("ssm", region_name=utils_module.DEFAULT_AWS_HOME_REGION)
+            _ = ssm_client.put_parameter(Name=ORG_MANAGED_STATE_BUCKET_PARAMETER, Value=faker.slug(), Type="String")
+            _ = ssm_client.put_parameter(Name=ORG_MANAGED_STATE_KMS_KEY_PARAMETER, Value=faker.pystr(), Type="String")
+            yield
+
+    @staticmethod
+    def _cli_log_messages(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
+        return [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == cli_module.logger.name and record.levelno == level
+        ]
+
     @pytest.fixture(autouse=True)
     def _setup(self, mocker: MockerFixture, faker: Faker):
         self.mocker = mocker
@@ -408,7 +406,7 @@ class TestGivenNoStackWithRequestedName:
             run_cli(stack_config=self.stack_config, pulumi_program=MagicMock())
 
         stdout = capsys.readouterr().out
-        error_messages = _cli_log_messages(caplog, logging.ERROR)
+        error_messages = self._cli_log_messages(caplog, logging.ERROR)
 
         assert exc_info.value.code == 1
         assert len(error_messages) == 1
@@ -449,7 +447,7 @@ class TestGivenNoStackWithRequestedName:
         with pytest.raises(SystemExit, match="0") as exc_info:
             run_cli(stack_config=self.stack_config, pulumi_program=MagicMock())
 
-        info_messages = _cli_log_messages(caplog, logging.INFO)
+        info_messages = self._cli_log_messages(caplog, logging.INFO)
 
         assert exc_info.value.code == 0
         assert len(info_messages) == 1

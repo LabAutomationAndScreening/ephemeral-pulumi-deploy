@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier
-_commit: v0.0.90
+_commit: v0.0.97
 _src_path: gh:LabAutomationAndScreening/copier-python-package-template
 configure_python_asyncio: false
 configure_vcrpy: false
@@ -10,6 +10,7 @@ full_repo_url: https://github.com/LabAutomationAndScreening/ephemeral-pulumi-dep
 install_aws_ssm_port_forwarding_plugin: false
 install_claude_cli: true
 is_open_source: true
+measure_python_subprocess_coverage: false
 package_name: ephemeral-pulumi-deploy
 primary_author: Eli Fine
 pull_from_ecr: false
