@@ -1,6 +1,7 @@
 import json
 import logging
 import sys
+from collections.abc import Callable
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import ANY
@@ -467,6 +468,14 @@ class TestGivenAwsProfileRoles:
         _ = isolate_aws_sign_in(monkeypatch, tmp_path)
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
+        self.profiles_seen_while_loading_stack: list[list[str]] = []
+
+    def _load(self, stack: Stack) -> Callable[..., Stack]:
+        def load(**_: object) -> Stack:
+            self.profiles_seen_while_loading_stack.append(boto3.Session().available_profiles)
+            return stack
+
+        return load
 
     @pytest.mark.parametrize(
         ("action_flags", "stack_method", "role_kind"),
@@ -484,7 +493,7 @@ class TestGivenAwsProfileRoles:
             ),
         ],
     )
-    def test_When_action_runs__Then_its_pulumi_command_runs_inside_the_role_profiles_for_that_action(
+    def test_When_action_runs__Then_stack_loading_and_its_pulumi_command_run_inside_the_role_profiles_for_that_action(
         self, mocker: MockerFixture, action_flags: list[str], stack_method: str, role_kind: AwsRoleKind
     ):
         profile = self.faker.word()
@@ -496,7 +505,7 @@ class TestGivenAwsProfileRoles:
             return DEFAULT
 
         _ = mocker.patch.object(Stack, stack_method, autospec=True, side_effect=record_profiles)
-        _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, return_value=stack)
+        _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, side_effect=self._load(stack))
         _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, *action_flags])
         aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
 
@@ -504,8 +513,11 @@ class TestGivenAwsProfileRoles:
 
         aws_profile_roles.assert_called_once_with(role_kind)
         assert profiles_seen_by_pulumi == [[profile]]
+        assert self.profiles_seen_while_loading_stack == [[profile]]
 
-    def test_When_destroy__Then_it_runs_inside_the_deploy_role_profiles(self, mocker: MockerFixture):
+    def test_When_destroy__Then_stack_loading_and_destroy_run_inside_the_deploy_role_profiles(
+        self, mocker: MockerFixture
+    ):
         profile = self.faker.word()
         stack = _select_stack(mocker)
         profiles_seen_by_destroy: list[list[str]] = []
@@ -515,7 +527,7 @@ class TestGivenAwsProfileRoles:
             return DEFAULT
 
         _ = mocker.patch.object(Stack, Stack.destroy.__name__, autospec=True, side_effect=record_profiles)
-        _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, return_value=stack)
+        _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, side_effect=self._load(stack))
         _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, "--destroy"])
         aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
 
@@ -524,3 +536,4 @@ class TestGivenAwsProfileRoles:
 
         aws_profile_roles.assert_called_once_with(AwsRoleKind.DEPLOY)
         assert profiles_seen_by_destroy == [[profile]]
+        assert self.profiles_seen_while_loading_stack == [[profile]]

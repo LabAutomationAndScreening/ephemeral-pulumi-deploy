@@ -130,40 +130,39 @@ def run_cli(
         logger.error(f"Stack {stack_name} can't be destroyed, because it's not a test/dev stack.")
         sys.exit(1)
 
-    stack = _load_stack(
-        stack_name=stack_name,
-        pulumi_program=pulumi_program,
-        stack_config=stack_config,
-        create_if_missing=_action_is_valid_before_first_deploy(args),
-        missing_stack_means_nothing_to_destroy=args.ignore_missing_stack,
-    )
-
-    if args.cancel:
-        stack.cancel()
-        logger.info("Stack update cancelled.")
-        sys.exit(0)
-
-    # if destroy then teardown and exit
-    if args.destroy:
-        with _role_profiles_for(_role_kind_for(args), aws_profile_roles=aws_profile_roles):
-            destroy_response = stack.destroy(on_output=print)
-        destroy_response_str = result_to_str(destroy_response)
-        logger.info(destroy_response_str)
-        # I see no reason not to completely remove the stack and history after destroying it. There is no returned output from the command https://github.com/pulumi/pulumi/blob/06ba63bb57e90706c1550861b785075ae860144a/sdk/python/lib/pulumi/automation/_local_workspace.py#L277
-        stack.workspace.remove_stack(stack_name)
-        sys.exit(0)
-
-    if args.outputs:
-        _print_outputs(stack=stack, show_secrets=args.show_secrets, as_json=args.json)
-        sys.exit(0)
-
-    up_and_preview_kwargs: StackKwargs = {
-        "diff": True,
-        "on_output": print,
-        # 'on_event': print   # TODO: figure out how to log these? Seems too verbose to print to stdout though
-    }
-
     with _role_profiles_for(_role_kind_for(args), aws_profile_roles=aws_profile_roles):
+        stack = _load_stack(
+            stack_name=stack_name,
+            pulumi_program=pulumi_program,
+            stack_config=stack_config,
+            create_if_missing=_action_is_valid_before_first_deploy(args),
+            missing_stack_means_nothing_to_destroy=args.ignore_missing_stack,
+        )
+
+        if args.cancel:
+            stack.cancel()
+            logger.info("Stack update cancelled.")
+            sys.exit(0)
+
+        # if destroy then teardown and exit
+        if args.destroy:
+            destroy_response = stack.destroy(on_output=print)
+            destroy_response_str = result_to_str(destroy_response)
+            logger.info(destroy_response_str)
+            # I see no reason not to completely remove the stack and history after destroying it. There is no returned output from the command https://github.com/pulumi/pulumi/blob/06ba63bb57e90706c1550861b785075ae860144a/sdk/python/lib/pulumi/automation/_local_workspace.py#L277
+            stack.workspace.remove_stack(stack_name)
+            sys.exit(0)
+
+        if args.outputs:
+            _print_outputs(stack=stack, show_secrets=args.show_secrets, as_json=args.json)
+            sys.exit(0)
+
+        up_and_preview_kwargs: StackKwargs = {
+            "diff": True,
+            "on_output": print,
+            # 'on_event': print   # TODO: figure out how to log these? Seems too verbose to print to stdout though
+        }
+
         if args.up:
             response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
         elif args.refresh and not args.preview:
