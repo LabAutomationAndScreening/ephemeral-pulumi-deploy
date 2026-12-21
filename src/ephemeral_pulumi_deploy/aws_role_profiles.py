@@ -57,23 +57,34 @@ def _write_config(config: configparser.RawConfigParser, *, directory: Path) -> P
     return config_file
 
 
-@contextmanager
-def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
-    original_config_file = os.environ.get("AWS_CONFIG_FILE")
+def _config_with_role_profiles(
+    profile_role_arns: Mapping[str, str], *, user_config_file: str | None
+) -> configparser.RawConfigParser:
     credentials_setting = _caller_credentials_setting(boto3.Session())
-    config = _user_aws_config(original_config_file)
+    config = _user_aws_config(user_config_file)
     for profile, role_arn in profile_role_arns.items():
         config[f"profile {profile}"] = {
             "role_arn": role_arn,
             "role_session_name": _ROLE_SESSION_NAME,
             **credentials_setting,
         }
+    return config
+
+
+def _set_aws_config_file(config_file: str | None) -> None:
+    if config_file is None:
+        del os.environ["AWS_CONFIG_FILE"]
+    else:
+        os.environ["AWS_CONFIG_FILE"] = config_file
+
+
+@contextmanager
+def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
+    original_config_file = os.environ.get("AWS_CONFIG_FILE")
+    config = _config_with_role_profiles(profile_role_arns, user_config_file=original_config_file)
     with tempfile.TemporaryDirectory() as config_dir:
-        os.environ["AWS_CONFIG_FILE"] = str(_write_config(config, directory=Path(config_dir)))
+        _set_aws_config_file(str(_write_config(config, directory=Path(config_dir))))
         try:
             yield
         finally:
-            if original_config_file is None:
-                del os.environ["AWS_CONFIG_FILE"]
-            else:
-                os.environ["AWS_CONFIG_FILE"] = original_config_file
+            _set_aws_config_file(original_config_file)
