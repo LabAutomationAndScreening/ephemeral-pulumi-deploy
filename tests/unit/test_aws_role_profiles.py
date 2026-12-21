@@ -242,6 +242,14 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         assert first_config["role_arn"] == first_role_arn
         assert second_config["role_arn"] == second_role_arn
 
+    def test_Given_no_profiles__Then_boto3_sees_only_the_user_profiles(self) -> None:
+        user_profile = self._write_config_with_a_profile(self.user_config_file)
+
+        with aws_role_profiles({}):
+            available_profiles = boto3.Session().available_profiles
+
+        assert available_profiles == [user_profile]
+
 
 class TestWhenWrappedCodeFinishes(AwsRoleProfilesTests):
     def test_Given_aws_config_file_was_set__Then_it_is_set_back(
