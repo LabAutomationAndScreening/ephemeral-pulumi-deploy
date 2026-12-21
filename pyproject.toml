@@ -31,6 +31,7 @@ dependencies = [
     "pulumi-aws>=7.48.0",
     "pulumi-aws-native>=1.81.0",
     "boto3>=1.43.103",
+    "botocore>=1.43.103",
     "typing-extensions>=4.16.0",
 
 ]
