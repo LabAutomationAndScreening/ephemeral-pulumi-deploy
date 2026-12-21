@@ -13,6 +13,7 @@ from pulumi.automation import Stack
 from pulumi.automation import StackNotFoundError
 from typing_extensions import TypedDict
 
+from .role_profiles import aws_role_profiles
 from .utils import PROTECTED_ENVS
 from .utils import get_env_from_cli_input
 from .utils import get_stack
@@ -142,8 +143,10 @@ def run_cli(
 
     if args.up:
         if aws_profile_roles is not None:
-            _ = aws_profile_roles("deploy")
-        response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
+            with aws_role_profiles(aws_profile_roles("deploy")):
+                response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
+        else:
+            response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
     elif args.refresh and not args.preview:
         response = stack.refresh(on_output=print)
     else:  # plan only

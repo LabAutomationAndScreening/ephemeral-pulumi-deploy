@@ -2,7 +2,9 @@ import json
 import logging
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import ANY
+from unittest.mock import DEFAULT
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -456,13 +458,33 @@ class TestGivenNoStackWithRequestedName:
 
 
 class TestGivenAwsProfileRoles:
-    def test_When_up__Then_deploy_role_profiles_are_requested_once(self, mocker: MockerFixture):
+    @pytest.fixture(autouse=True)
+    def _setup(self, faker: Faker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        self.faker = faker
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "user-aws-config"))
+        monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "no-credentials-file"))
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
+        monkeypatch.delenv("AWS_PROFILE", raising=False)
+        monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
+
+    def test_When_up__Then_it_runs_inside_the_deploy_role_profiles(self, mocker: MockerFixture):
+        profile = self.faker.word()
         stack = _select_stack(mocker)
-        _ = mocker.patch.object(Stack, Stack.up.__name__, autospec=True)
+        profiles_seen_by_up: list[list[str]] = []
+
+        def record_profiles(*_: object, **__: object) -> object:
+            profiles_seen_by_up.append(boto3.Session().available_profiles)
+            return DEFAULT
+
+        _ = mocker.patch.object(Stack, Stack.up.__name__, autospec=True, side_effect=record_profiles)
         _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, return_value=stack)
         _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, "--up"])
-        aws_profile_roles = MagicMock(return_value={})
+        aws_profile_roles = MagicMock(
+            return_value={profile: f"arn:aws:iam::{self.faker.numerify('############')}:role/{self.faker.word()}"}
+        )
 
         run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
 
         aws_profile_roles.assert_called_once_with("deploy")
+        assert profiles_seen_by_up == [[profile]]
