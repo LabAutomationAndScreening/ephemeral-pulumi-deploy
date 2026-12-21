@@ -8,6 +8,7 @@ from botocore.credentials import ContainerProvider
 from botocore.credentials import Credentials
 from botocore.credentials import EnvProvider
 from botocore.credentials import InstanceMetadataProvider
+from botocore.exceptions import NoCredentialsError
 from faker import Faker
 from pytest_mock import MockerFixture
 
@@ -38,6 +39,8 @@ class TestCallerCredentialsSetting:
         monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
         monkeypatch.delenv("AWS_WEB_IDENTITY_TOKEN_FILE", raising=False)
         monkeypatch.delenv("AWS_ROLE_ARN", raising=False)
+        monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", raising=False)
+        monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", raising=False)
         monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
 
     def _sign_in_through_profile(self) -> str:
@@ -105,6 +108,10 @@ class TestCallerCredentialsSetting:
         setting = _caller_credentials_setting(boto3.Session())
 
         assert setting == {"source_profile": user_profile}
+
+    def test_Given_not_signed_in__Then_error_says_no_credentials_were_found(self) -> None:
+        with pytest.raises(NoCredentialsError):  # noqa: PT011 # botocore's message is fixed, so the type is the whole assertion
+            _ = _caller_credentials_setting(boto3.Session())
 
     @pytest.mark.parametrize(
         ("method", "credential_source"),
