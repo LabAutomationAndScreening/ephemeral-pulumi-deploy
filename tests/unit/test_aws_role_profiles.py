@@ -228,6 +228,17 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
 
         assert credential_setting == {"credential_source": credential_source}
 
+    def test_Given_two_profiles__Then_boto3_sees_each_assuming_its_own_role(self) -> None:
+        first_profile, second_profile = self.faker.unique.word(), self.faker.unique.word()
+        first_role_arn, second_role_arn = _random_role_arn(self.faker), _random_role_arn(self.faker)
+
+        with aws_role_profiles({first_profile: first_role_arn, second_profile: second_role_arn}):
+            first_config = botocore.session.Session(profile=first_profile).get_scoped_config()
+            second_config = botocore.session.Session(profile=second_profile).get_scoped_config()
+
+        assert first_config["role_arn"] == first_role_arn
+        assert second_config["role_arn"] == second_role_arn
+
 
 class TestWhenWrappedCodeFinishes(AwsRoleProfilesTests):
     def test_Given_aws_config_file_was_set__Then_it_is_set_back(
