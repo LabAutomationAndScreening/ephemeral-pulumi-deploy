@@ -92,7 +92,11 @@ def _load_stack(
         sys.exit(1)
 
 
-def _role_kind_for(args: argparse.Namespace) -> AwsRoleKind:
+def _role_kind_for(args: argparse.Namespace) -> AwsRoleKind | None:
+    if args.cancel:
+        return None
+    if args.outputs:
+        return None
     if args.destroy:
         return AwsRoleKind.DEPLOY
     if args.up:
@@ -104,8 +108,10 @@ def _role_kind_for(args: argparse.Namespace) -> AwsRoleKind:
 
 
 def _role_profiles_for(
-    role_kind: AwsRoleKind, *, aws_profile_roles: Callable[[AwsRoleKind], Mapping[str, str]] | None
+    role_kind: AwsRoleKind | None, *, aws_profile_roles: Callable[[AwsRoleKind], Mapping[str, str]] | None
 ) -> AbstractContextManager[None]:
+    if role_kind is None:
+        return nullcontext()
     if aws_profile_roles is None:
         return nullcontext()
     return aws_role_profiles(aws_profile_roles(role_kind))

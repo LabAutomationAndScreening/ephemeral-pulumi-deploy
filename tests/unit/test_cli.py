@@ -537,3 +537,26 @@ class TestGivenAwsProfileRoles:
         aws_profile_roles.assert_called_once_with(AwsRoleKind.DEPLOY)
         assert profiles_seen_by_destroy == [[profile]]
         assert self.profiles_seen_while_loading_stack == [[profile]]
+
+    @pytest.mark.parametrize(
+        ("action_flag", "stack_method"),
+        [
+            pytest.param("--cancel", Stack.cancel.__name__, id="cancel-only-unlocks-the-stack"),
+            pytest.param("--outputs", Stack.outputs.__name__, id="outputs-only-read-saved-state"),
+        ],
+    )
+    def test_When_action_starts_no_provider__Then_role_profiles_are_never_requested(
+        self, mocker: MockerFixture, action_flag: str, stack_method: str
+    ):
+        stack_method_spy = mocker.patch.object(Stack, stack_method, autospec=True, return_value={})
+        _ = mocker.patch.object(
+            cli_module, cli_module.get_stack.__name__, autospec=True, return_value=_select_stack(mocker)
+        )
+        _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, action_flag])
+        aws_profile_roles = MagicMock(return_value={self.faker.word(): random_role_arn(self.faker)})
+
+        with pytest.raises(SystemExit, match="0"):
+            run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
+
+        stack_method_spy.assert_called_once()
+        aws_profile_roles.assert_not_called()
