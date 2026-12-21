@@ -264,3 +264,14 @@ class TestAwsRoleProfiles:
             available_profiles = boto3.Session().available_profiles
 
         assert user_profile in available_profiles
+
+    def test_Given_aws_config_file_set_to_a_missing_file__When_wrapped_code_runs__Then_boto3_sees_the_generated_profile(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        profile = self.faker.word()
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / self.faker.word()))
+
+        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+            available_profiles = boto3.Session().available_profiles
+
+        assert profile in available_profiles
