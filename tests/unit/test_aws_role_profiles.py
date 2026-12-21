@@ -43,6 +43,23 @@ def _random_role_arn(faker: Faker) -> str:
     return f"arn:aws:iam::{faker.numerify('############')}:role/{faker.word()}"
 
 
+class AwsRoleProfilesTests:
+    @pytest.fixture(autouse=True)
+    def _setup(self, faker: Faker, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.faker = faker
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
+
+    def _any_profile_role_arns(self) -> dict[str, str]:
+        return {self.faker.unique.word(): _random_role_arn(self.faker)}
+
+    def _write_config_with_a_profile(self, config_file: Path) -> str:
+        profile = str(self.faker.unique.word())
+        config_file.parent.mkdir(parents=True, exist_ok=True)
+        _ = config_file.write_text(f"[profile {profile}]\nregion = {self.faker.word()}\n")
+        return profile
+
+
 class TestCallerCredentialsSetting:
     """Tests for _caller_credentials_setting directly.
 
@@ -150,23 +167,8 @@ class TestCallerCredentialsSetting:
         assert setting == {"credential_source": credential_source}
 
 
-class TestAwsRoleProfiles:
-    @pytest.fixture(autouse=True)
-    def _setup(self, faker: Faker, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.faker = faker
-        monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
-        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
-
-    def _any_profile_role_arns(self) -> dict[str, str]:
-        return {self.faker.unique.word(): _random_role_arn(self.faker)}
-
-    def _write_config_with_a_profile(self, config_file: Path) -> str:
-        profile = str(self.faker.unique.word())
-        config_file.parent.mkdir(parents=True, exist_ok=True)
-        _ = config_file.write_text(f"[profile {profile}]\nregion = {self.faker.word()}\n")
-        return profile
-
-    def test_Given_a_profile_name_and_role__When_wrapped_code_runs__Then_boto3_sees_a_profile_of_that_name_assuming_the_role(
+class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
+    def test_Given_a_profile_name_and_role__Then_boto3_sees_a_profile_of_that_name_assuming_the_role(
         self,
     ) -> None:
         profile = self.faker.word()
@@ -179,7 +181,81 @@ class TestAwsRoleProfiles:
 
         assert scoped_config["role_arn"] == role_arn
 
-    def test_Given_aws_config_file_was_set__When_wrapped_code_finishes__Then_it_is_set_back(
+    def test_Given_user_aws_config_has_a_profile__Then_boto3_still_sees_it(
+        self, user_config_file_with_no_other_sign_in: Path
+    ) -> None:
+        user_profile = self._write_config_with_a_profile(user_config_file_with_no_other_sign_in)
+
+        with aws_role_profiles(self._any_profile_role_arns()):
+            available_profiles = boto3.Session().available_profiles
+
+        assert user_profile in available_profiles
+
+    def test_Given_aws_config_file_not_set_and_profile_in_default_config__Then_boto3_still_sees_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        user_profile = self._write_config_with_a_profile(Path("~/.aws/config").expanduser())
+        monkeypatch.delenv("AWS_CONFIG_FILE")
+
+        with aws_role_profiles(self._any_profile_role_arns()):
+            available_profiles = boto3.Session().available_profiles
+
+        assert user_profile in available_profiles
+
+    def test_Given_aws_config_file_set_to_a_path_under_home_written_with_tilde__Then_boto3_still_sees_its_profiles(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config_file_name = self.faker.word()
+        user_profile = self._write_config_with_a_profile(Path("~").expanduser() / config_file_name)
+        monkeypatch.setenv("AWS_CONFIG_FILE", f"~/{config_file_name}")
+
+        with aws_role_profiles(self._any_profile_role_arns()):
+            available_profiles = boto3.Session().available_profiles
+
+        assert user_profile in available_profiles
+
+    def test_Given_aws_config_file_set_to_a_path_containing_an_environment_variable__Then_boto3_still_sees_its_profiles(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        variable_name = f"CONFIG_DIR_{self.faker.pystr(min_chars=8, max_chars=8).upper()}"
+        config_file_name = self.faker.word()
+        user_profile = self._write_config_with_a_profile(tmp_path / config_file_name)
+        monkeypatch.setenv(variable_name, str(tmp_path))
+        monkeypatch.setenv("AWS_CONFIG_FILE", f"${variable_name}/{config_file_name}")
+
+        with aws_role_profiles(self._any_profile_role_arns()):
+            available_profiles = boto3.Session().available_profiles
+
+        assert user_profile in available_profiles
+
+    def test_Given_aws_config_file_set_to_a_missing_file__Then_boto3_sees_the_generated_profile(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        profile = self.faker.word()
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / self.faker.word()))
+
+        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+            available_profiles = boto3.Session().available_profiles
+
+        assert profile in available_profiles
+
+    def test_Given_user_aws_config_has_a_profile_of_the_same_name__Then_boto3_sees_the_given_role(
+        self, user_config_file_with_no_other_sign_in: Path
+    ) -> None:
+        profile = self.faker.word()
+        role_arn = _random_role_arn(self.faker)
+        _ = user_config_file_with_no_other_sign_in.write_text(
+            f"[profile {profile}]\nrole_arn = {_random_role_arn(self.faker)}\n"
+        )
+
+        with aws_role_profiles({profile: role_arn}):
+            scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
+
+        assert scoped_config["role_arn"] == role_arn
+
+
+class TestWhenWrappedCodeFinishes(AwsRoleProfilesTests):
+    def test_Given_aws_config_file_was_set__Then_it_is_set_back(
         self, user_config_file_with_no_other_sign_in: Path
     ) -> None:
         with aws_role_profiles(self._any_profile_role_arns()):
@@ -188,9 +264,7 @@ class TestAwsRoleProfiles:
 
         assert os.environ["AWS_CONFIG_FILE"] == str(user_config_file_with_no_other_sign_in)
 
-    def test_Given_aws_config_file_was_not_set__When_wrapped_code_finishes__Then_it_is_unset_again(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_Given_aws_config_file_was_not_set__Then_it_is_unset_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AWS_CONFIG_FILE")
 
         with aws_role_profiles(self._any_profile_role_arns()):
@@ -198,7 +272,9 @@ class TestAwsRoleProfiles:
 
         assert "AWS_CONFIG_FILE" not in os.environ
 
-    def test_Given_aws_config_file_was_set__When_wrapped_code_raises__Then_it_is_set_back(
+
+class TestWhenWrappedCodeRaises(AwsRoleProfilesTests):
+    def test_Given_aws_config_file_was_set__Then_it_is_set_back(
         self, user_config_file_with_no_other_sign_in: Path
     ) -> None:
         class ArbitraryError(Exception):
@@ -217,75 +293,3 @@ class TestAwsRoleProfiles:
 
         assert config_file_inside != str(user_config_file_with_no_other_sign_in)
         assert os.environ["AWS_CONFIG_FILE"] == str(user_config_file_with_no_other_sign_in)
-
-    def test_Given_user_aws_config_has_a_profile__When_wrapped_code_runs__Then_boto3_still_sees_it(
-        self, user_config_file_with_no_other_sign_in: Path
-    ) -> None:
-        user_profile = self._write_config_with_a_profile(user_config_file_with_no_other_sign_in)
-
-        with aws_role_profiles(self._any_profile_role_arns()):
-            available_profiles = boto3.Session().available_profiles
-
-        assert user_profile in available_profiles
-
-    def test_Given_aws_config_file_not_set_and_profile_in_default_config__When_wrapped_code_runs__Then_boto3_still_sees_it(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        user_profile = self._write_config_with_a_profile(Path("~/.aws/config").expanduser())
-        monkeypatch.delenv("AWS_CONFIG_FILE")
-
-        with aws_role_profiles(self._any_profile_role_arns()):
-            available_profiles = boto3.Session().available_profiles
-
-        assert user_profile in available_profiles
-
-    def test_Given_aws_config_file_set_to_a_path_under_home_written_with_tilde__When_wrapped_code_runs__Then_boto3_still_sees_its_profiles(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        config_file_name = self.faker.word()
-        user_profile = self._write_config_with_a_profile(Path("~").expanduser() / config_file_name)
-        monkeypatch.setenv("AWS_CONFIG_FILE", f"~/{config_file_name}")
-
-        with aws_role_profiles(self._any_profile_role_arns()):
-            available_profiles = boto3.Session().available_profiles
-
-        assert user_profile in available_profiles
-
-    def test_Given_aws_config_file_set_to_a_path_containing_an_environment_variable__When_wrapped_code_runs__Then_boto3_still_sees_its_profiles(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        variable_name = f"CONFIG_DIR_{self.faker.pystr(min_chars=8, max_chars=8).upper()}"
-        config_file_name = self.faker.word()
-        user_profile = self._write_config_with_a_profile(tmp_path / config_file_name)
-        monkeypatch.setenv(variable_name, str(tmp_path))
-        monkeypatch.setenv("AWS_CONFIG_FILE", f"${variable_name}/{config_file_name}")
-
-        with aws_role_profiles(self._any_profile_role_arns()):
-            available_profiles = boto3.Session().available_profiles
-
-        assert user_profile in available_profiles
-
-    def test_Given_aws_config_file_set_to_a_missing_file__When_wrapped_code_runs__Then_boto3_sees_the_generated_profile(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        profile = self.faker.word()
-        monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / self.faker.word()))
-
-        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
-            available_profiles = boto3.Session().available_profiles
-
-        assert profile in available_profiles
-
-    def test_Given_user_aws_config_has_a_profile_of_the_same_name__When_wrapped_code_runs__Then_boto3_sees_the_given_role(
-        self, user_config_file_with_no_other_sign_in: Path
-    ) -> None:
-        profile = self.faker.word()
-        role_arn = _random_role_arn(self.faker)
-        _ = user_config_file_with_no_other_sign_in.write_text(
-            f"[profile {profile}]\nrole_arn = {_random_role_arn(self.faker)}\n"
-        )
-
-        with aws_role_profiles({profile: role_arn}):
-            scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
-
-        assert scoped_config["role_arn"] == role_arn
