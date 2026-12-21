@@ -94,6 +94,18 @@ class TestCallerCredentialsSetting:
         ):
             _ = _caller_credentials_setting(boto3.Session())
 
+    def test_Given_signed_in_through_profile_that_configures_web_identity__Then_profile_takes_credentials_from_it(
+        self,
+    ) -> None:
+        user_profile = self._sign_in_through_profile()
+        _ = self.user_config_file.write_text(
+            f"[profile {user_profile}]\nrole_arn = arn:aws:iam::{self.faker.numerify('############')}:role/{self.faker.word()}\nweb_identity_token_file = {self.faker.file_path()}"
+        )
+
+        setting = _caller_credentials_setting(boto3.Session())
+
+        assert setting == {"source_profile": user_profile}
+
     @pytest.mark.parametrize(
         ("method", "credential_source"),
         [

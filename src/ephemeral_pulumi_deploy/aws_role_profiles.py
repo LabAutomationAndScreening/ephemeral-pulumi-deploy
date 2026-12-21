@@ -1,3 +1,5 @@
+import os
+
 import boto3
 from botocore.credentials import AssumeRoleWithWebIdentityProvider
 from botocore.credentials import ContainerProvider
@@ -22,5 +24,8 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
     if credentials.method == ContainerProvider.METHOD:
         return {"credential_source": ContainerProvider.CANONICAL_NAME}
     if credentials.method == AssumeRoleWithWebIdentityProvider.METHOD:
+        if "AWS_WEB_IDENTITY_TOKEN_FILE" in os.environ:
+            raise UnsupportedCallerCredentialsError(method=credentials.method)
+    if session.profile_name not in session.available_profiles:
         raise UnsupportedCallerCredentialsError(method=credentials.method)
     return {"source_profile": session.profile_name}
