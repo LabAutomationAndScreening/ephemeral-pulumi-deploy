@@ -157,6 +157,15 @@ class TestAwsRoleProfiles:
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
 
+    def _any_profile_role_arns(self) -> dict[str, str]:
+        return {self.faker.unique.word(): _random_role_arn(self.faker)}
+
+    def _write_config_with_a_profile(self, config_file: Path) -> str:
+        profile = str(self.faker.unique.word())
+        config_file.parent.mkdir(parents=True, exist_ok=True)
+        _ = config_file.write_text(f"[profile {profile}]\nregion = {self.faker.word()}\n")
+        return profile
+
     def test_Given_a_profile_name_and_role__When_wrapped_code_runs__Then_boto3_sees_a_profile_of_that_name_assuming_the_role(
         self,
     ) -> None:
@@ -173,7 +182,7 @@ class TestAwsRoleProfiles:
     def test_Given_aws_config_file_was_set__When_wrapped_code_finishes__Then_it_is_set_back(
         self, user_config_file_with_no_other_sign_in: Path
     ) -> None:
-        with aws_role_profiles({self.faker.word(): _random_role_arn(self.faker)}):
+        with aws_role_profiles(self._any_profile_role_arns()):
             config_file_inside = os.environ["AWS_CONFIG_FILE"]
             assert config_file_inside != str(user_config_file_with_no_other_sign_in)
 
@@ -184,7 +193,7 @@ class TestAwsRoleProfiles:
     ) -> None:
         monkeypatch.delenv("AWS_CONFIG_FILE")
 
-        with aws_role_profiles({self.faker.word(): _random_role_arn(self.faker)}):
+        with aws_role_profiles(self._any_profile_role_arns()):
             assert "AWS_CONFIG_FILE" in os.environ
 
         assert "AWS_CONFIG_FILE" not in os.environ
@@ -199,7 +208,7 @@ class TestAwsRoleProfiles:
 
         def raise_from_wrapped_code() -> None:
             nonlocal config_file_inside
-            with aws_role_profiles({self.faker.word(): _random_role_arn(self.faker)}):
+            with aws_role_profiles(self._any_profile_role_arns()):
                 config_file_inside = os.environ["AWS_CONFIG_FILE"]
                 raise ArbitraryError
 
@@ -212,12 +221,9 @@ class TestAwsRoleProfiles:
     def test_Given_user_aws_config_has_a_profile__When_wrapped_code_runs__Then_boto3_still_sees_it(
         self, user_config_file_with_no_other_sign_in: Path
     ) -> None:
-        user_profile = self.faker.unique.word()
-        _ = user_config_file_with_no_other_sign_in.write_text(
-            f"[profile {user_profile}]\nregion = {self.faker.word()}\n"
-        )
+        user_profile = self._write_config_with_a_profile(user_config_file_with_no_other_sign_in)
 
-        with aws_role_profiles({self.faker.unique.word(): _random_role_arn(self.faker)}):
+        with aws_role_profiles(self._any_profile_role_arns()):
             available_profiles = boto3.Session().available_profiles
 
         assert user_profile in available_profiles
@@ -225,13 +231,10 @@ class TestAwsRoleProfiles:
     def test_Given_aws_config_file_not_set_and_profile_in_default_config__When_wrapped_code_runs__Then_boto3_still_sees_it(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        user_profile = self.faker.unique.word()
-        default_config_file = Path("~/.aws/config").expanduser()
-        default_config_file.parent.mkdir(parents=True)
-        _ = default_config_file.write_text(f"[profile {user_profile}]\nregion = {self.faker.word()}\n")
+        user_profile = self._write_config_with_a_profile(Path("~/.aws/config").expanduser())
         monkeypatch.delenv("AWS_CONFIG_FILE")
 
-        with aws_role_profiles({self.faker.unique.word(): _random_role_arn(self.faker)}):
+        with aws_role_profiles(self._any_profile_role_arns()):
             available_profiles = boto3.Session().available_profiles
 
         assert user_profile in available_profiles
@@ -239,14 +242,11 @@ class TestAwsRoleProfiles:
     def test_Given_aws_config_file_set_to_a_path_under_home_written_with_tilde__When_wrapped_code_runs__Then_boto3_still_sees_its_profiles(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        user_profile = self.faker.unique.word()
         config_file_name = self.faker.word()
-        config_file = Path("~").expanduser() / config_file_name
-        config_file.parent.mkdir(parents=True)
-        _ = config_file.write_text(f"[profile {user_profile}]\nregion = {self.faker.word()}\n")
+        user_profile = self._write_config_with_a_profile(Path("~").expanduser() / config_file_name)
         monkeypatch.setenv("AWS_CONFIG_FILE", f"~/{config_file_name}")
 
-        with aws_role_profiles({self.faker.unique.word(): _random_role_arn(self.faker)}):
+        with aws_role_profiles(self._any_profile_role_arns()):
             available_profiles = boto3.Session().available_profiles
 
         assert user_profile in available_profiles
