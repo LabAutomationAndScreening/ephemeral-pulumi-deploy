@@ -45,7 +45,7 @@ def _user_aws_config(config_file: str | None) -> str:
         if not default_config_file.exists():
             return ""
         return default_config_file.read_text()
-    return Path(config_file).read_text()
+    return Path(config_file).expanduser().read_text()
 
 
 @contextmanager

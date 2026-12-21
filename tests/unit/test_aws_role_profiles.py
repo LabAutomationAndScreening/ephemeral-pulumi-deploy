@@ -235,3 +235,18 @@ class TestAwsRoleProfiles:
             available_profiles = boto3.Session().available_profiles
 
         assert user_profile in available_profiles
+
+    def test_Given_aws_config_file_set_to_a_path_under_home_written_with_tilde__When_wrapped_code_runs__Then_boto3_still_sees_its_profiles(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        user_profile = self.faker.unique.word()
+        config_file_name = self.faker.word()
+        config_file = Path("~").expanduser() / config_file_name
+        config_file.parent.mkdir(parents=True)
+        _ = config_file.write_text(f"[profile {user_profile}]\nregion = {self.faker.word()}\n")
+        monkeypatch.setenv("AWS_CONFIG_FILE", f"~/{config_file_name}")
+
+        with aws_role_profiles({self.faker.unique.word(): _random_role_arn(self.faker)}):
+            available_profiles = boto3.Session().available_profiles
+
+        assert user_profile in available_profiles
