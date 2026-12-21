@@ -1,3 +1,4 @@
+import configparser
 import os
 import tempfile
 from collections.abc import Generator
@@ -39,23 +40,23 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
     return {"source_profile": session.profile_name}
 
 
-def _user_aws_config(config_file: str | None) -> str:
+def _user_aws_config(config_file: str | None) -> configparser.RawConfigParser:
     if config_file is None:
         config_file = "~/.aws/config"
-    user_config_file = Path(os.path.expandvars(config_file)).expanduser()
-    if not user_config_file.exists():
-        return ""
-    return user_config_file.read_text()
+    config = configparser.RawConfigParser()
+    _ = config.read(Path(os.path.expandvars(config_file)).expanduser())
+    return config
 
 
 @contextmanager
 def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
     original_config_file = os.environ.get("AWS_CONFIG_FILE")
+    config = _user_aws_config(original_config_file)
+    for profile, role_arn in profile_role_arns.items():
+        config[f"profile {profile}"] = {"role_arn": role_arn}
     config_file = Path(tempfile.mkdtemp()) / "config"
-    _ = config_file.write_text(
-        _user_aws_config(original_config_file)
-        + "".join(f"[profile {profile}]\nrole_arn = {role_arn}\n" for profile, role_arn in profile_role_arns.items())
-    )
+    with config_file.open("w") as file:
+        config.write(file)
     os.environ["AWS_CONFIG_FILE"] = str(config_file)
     try:
         yield

@@ -275,3 +275,17 @@ class TestAwsRoleProfiles:
             available_profiles = boto3.Session().available_profiles
 
         assert profile in available_profiles
+
+    def test_Given_user_aws_config_has_a_profile_of_the_same_name__When_wrapped_code_runs__Then_boto3_sees_the_given_role(
+        self, user_config_file_with_no_other_sign_in: Path
+    ) -> None:
+        profile = self.faker.word()
+        role_arn = _random_role_arn(self.faker)
+        _ = user_config_file_with_no_other_sign_in.write_text(
+            f"[profile {profile}]\nrole_arn = {_random_role_arn(self.faker)}\n"
+        )
+
+        with aws_role_profiles({profile: role_arn}):
+            scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
+
+        assert scoped_config["role_arn"] == role_arn
