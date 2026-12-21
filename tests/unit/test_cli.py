@@ -470,6 +470,16 @@ class TestGivenAwsProfileRoles:
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
         self.profiles_seen_while_loading_stack: list[list[str]] = []
 
+    def _record_profiles_seen_by(self, mocker: MockerFixture, stack_method: str) -> list[list[str]]:
+        profiles_seen: list[list[str]] = []
+
+        def record_profiles(*_: object, **__: object) -> object:
+            profiles_seen.append(boto3.Session().available_profiles)
+            return DEFAULT
+
+        _ = mocker.patch.object(Stack, stack_method, autospec=True, side_effect=record_profiles)
+        return profiles_seen
+
     def _load(self, stack: Stack) -> Callable[..., Stack]:
         def load(**_: object) -> Stack:
             self.profiles_seen_while_loading_stack.append(boto3.Session().available_profiles)
@@ -498,13 +508,7 @@ class TestGivenAwsProfileRoles:
     ):
         profile = self.faker.word()
         stack = _select_stack(mocker)
-        profiles_seen_by_pulumi: list[list[str]] = []
-
-        def record_profiles(*_: object, **__: object) -> object:
-            profiles_seen_by_pulumi.append(boto3.Session().available_profiles)
-            return DEFAULT
-
-        _ = mocker.patch.object(Stack, stack_method, autospec=True, side_effect=record_profiles)
+        profiles_seen_by_pulumi = self._record_profiles_seen_by(mocker, stack_method)
         _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, side_effect=self._load(stack))
         _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, *action_flags])
         aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
@@ -520,13 +524,7 @@ class TestGivenAwsProfileRoles:
     ):
         profile = self.faker.word()
         stack = _select_stack(mocker)
-        profiles_seen_by_destroy: list[list[str]] = []
-
-        def record_profiles(*_: object, **__: object) -> object:
-            profiles_seen_by_destroy.append(boto3.Session().available_profiles)
-            return DEFAULT
-
-        _ = mocker.patch.object(Stack, Stack.destroy.__name__, autospec=True, side_effect=record_profiles)
+        profiles_seen_by_destroy = self._record_profiles_seen_by(mocker, Stack.destroy.__name__)
         _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, side_effect=self._load(stack))
         _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, "--destroy"])
         aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
