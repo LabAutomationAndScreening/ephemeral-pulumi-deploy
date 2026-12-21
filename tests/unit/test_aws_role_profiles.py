@@ -177,3 +177,13 @@ class TestAwsRoleProfiles:
             assert config_file_inside != str(user_config_file_with_no_other_sign_in)
 
         assert os.environ["AWS_CONFIG_FILE"] == str(user_config_file_with_no_other_sign_in)
+
+    def test_Given_aws_config_file_was_not_set__When_context_exits__Then_it_is_unset_again(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("AWS_CONFIG_FILE")
+
+        with aws_role_profiles({self.faker.word(): _random_role_arn(self.faker)}):
+            assert "AWS_CONFIG_FILE" in os.environ
+
+        assert "AWS_CONFIG_FILE" not in os.environ
