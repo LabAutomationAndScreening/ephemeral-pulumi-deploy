@@ -41,7 +41,10 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
 
 def _user_aws_config(config_file: str | None) -> str:
     if config_file is None:
-        return ""
+        default_config_file = Path("~/.aws/config").expanduser()
+        if not default_config_file.exists():
+            return ""
+        return default_config_file.read_text()
     return Path(config_file).read_text()
 
 
