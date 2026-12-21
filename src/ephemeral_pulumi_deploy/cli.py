@@ -92,6 +92,8 @@ def _load_stack(
 
 
 def _role_kind_for(args: argparse.Namespace) -> AwsRoleKind:
+    if args.destroy:
+        return AwsRoleKind.DEPLOY
     if args.up:
         return AwsRoleKind.DEPLOY
     if args.refresh:
@@ -143,7 +145,7 @@ def run_cli(
 
     # if destroy then teardown and exit
     if args.destroy:
-        with _role_profiles_for(AwsRoleKind.DEPLOY, aws_profile_roles=aws_profile_roles):
+        with _role_profiles_for(_role_kind_for(args), aws_profile_roles=aws_profile_roles):
             destroy_response = stack.destroy(on_output=print)
         destroy_response_str = result_to_str(destroy_response)
         logger.info(destroy_response_str)
