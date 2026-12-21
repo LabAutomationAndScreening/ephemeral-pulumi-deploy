@@ -45,5 +45,7 @@ def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
     _ = config_file.write_text(
         "".join(f"[profile {profile}]\nrole_arn = {role_arn}\n" for profile, role_arn in profile_role_arns.items())
     )
+    original_config_file = os.environ["AWS_CONFIG_FILE"]
     os.environ["AWS_CONFIG_FILE"] = str(config_file)
     yield
+    os.environ["AWS_CONFIG_FILE"] = original_config_file

@@ -1,3 +1,4 @@
+import os
 import re
 from pathlib import Path
 
@@ -148,14 +149,16 @@ class TestCallerCredentialsSetting:
         assert setting == {"credential_source": credential_source}
 
 
-class TestWhenInsideAwsRoleProfiles:
+class TestAwsRoleProfiles:
     @pytest.fixture(autouse=True)
     def _setup(self, faker: Faker, monkeypatch: pytest.MonkeyPatch) -> None:
         self.faker = faker
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
 
-    def test_Given_a_profile_name_and_role__Then_boto3_sees_a_profile_of_that_name_assuming_the_role(self) -> None:
+    def test_Given_a_profile_name_and_role__When_inside__Then_boto3_sees_a_profile_of_that_name_assuming_the_role(
+        self,
+    ) -> None:
         profile = self.faker.word()
         role_arn = _random_role_arn(self.faker)
 
@@ -165,3 +168,12 @@ class TestWhenInsideAwsRoleProfiles:
             scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
 
         assert scoped_config["role_arn"] == role_arn
+
+    def test_Given_aws_config_file_was_set__When_context_exits__Then_it_is_set_back(
+        self, user_config_file_with_no_other_sign_in: Path
+    ) -> None:
+        with aws_role_profiles({self.faker.word(): _random_role_arn(self.faker)}):
+            config_file_inside = os.environ["AWS_CONFIG_FILE"]
+            assert config_file_inside != str(user_config_file_with_no_other_sign_in)
+
+        assert os.environ["AWS_CONFIG_FILE"] == str(user_config_file_with_no_other_sign_in)
