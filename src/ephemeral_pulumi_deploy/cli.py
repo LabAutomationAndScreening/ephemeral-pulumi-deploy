@@ -4,7 +4,9 @@ import logging
 import os
 import sys
 from collections.abc import Callable
+from collections.abc import Mapping
 from typing import Any
+from typing import Literal
 
 from pulumi.automation import PulumiFn
 from pulumi.automation import Stack
@@ -91,6 +93,7 @@ def run_cli(
     *,
     stack_config: dict[str, Any],  # pyrefly: ignore[explicit-any] # matches Pulumi's own StackSettings.config type, and lets callers pass dicts with narrower value types (dict is invariant)
     pulumi_program: PulumiFn,
+    aws_profile_roles: Callable[[Literal["preview", "deploy"]], Mapping[str, str]] | None = None,
 ) -> None:
     args = _parse_args()
     stack_name = str(
@@ -138,6 +141,8 @@ def run_cli(
     }
 
     if args.up:
+        if aws_profile_roles is not None:
+            _ = aws_profile_roles("deploy")
         response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
     elif args.refresh and not args.preview:
         response = stack.refresh(on_output=print)

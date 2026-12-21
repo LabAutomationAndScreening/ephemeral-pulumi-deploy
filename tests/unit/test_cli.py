@@ -453,3 +453,16 @@ class TestGivenNoStackWithRequestedName:
         assert len(info_messages) == 1
         assert arbitrary_stack_name in info_messages[0]
         self.create_or_select_stack_spy.assert_not_called()
+
+
+class TestGivenAwsProfileRoles:
+    def test_When_up__Then_deploy_role_profiles_are_requested_once(self, mocker: MockerFixture):
+        stack = _select_stack(mocker)
+        _ = mocker.patch.object(Stack, Stack.up.__name__, autospec=True)
+        _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, return_value=stack)
+        _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, "--up"])
+        aws_profile_roles = MagicMock(return_value={})
+
+        run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
+
+        aws_profile_roles.assert_called_once_with("deploy")
