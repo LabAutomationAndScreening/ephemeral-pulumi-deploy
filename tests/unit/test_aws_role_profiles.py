@@ -75,6 +75,24 @@ class TestCallerCredentialsSetting:
         ):
             _ = _caller_credentials_setting(boto3.Session())
 
+    def test_Given_web_identity_in_environment_and_named_profile_with_other_credentials__Then_error_names_the_sign_in_method(
+        self,
+    ) -> None:
+        user_profile = self.faker.word()
+        _ = self.user_config_file.write_text(
+            f"[profile {user_profile}]\naws_access_key_id = {self.faker.pystr()}\naws_secret_access_key = {self.faker.pystr()}"
+        )
+        self.monkeypatch.setenv("AWS_PROFILE", user_profile)
+        self.monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_FILE", self.faker.file_path())
+        self.monkeypatch.setenv(
+            "AWS_ROLE_ARN", f"arn:aws:iam::{self.faker.numerify('############')}:role/{self.faker.word()}"
+        )
+
+        with pytest.raises(
+            UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)
+        ):
+            _ = _caller_credentials_setting(boto3.Session())
+
     @pytest.mark.parametrize(
         ("method", "credential_source"),
         [

@@ -1,4 +1,5 @@
 import boto3
+from botocore.credentials import AssumeRoleWithWebIdentityProvider
 from botocore.credentials import ContainerProvider
 from botocore.credentials import EnvProvider
 from botocore.credentials import InstanceMetadataProvider
@@ -20,6 +21,6 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
         return {"credential_source": InstanceMetadataProvider.CANONICAL_NAME}
     if credentials.method == ContainerProvider.METHOD:
         return {"credential_source": ContainerProvider.CANONICAL_NAME}
-    if session.profile_name not in session.available_profiles:
+    if credentials.method == AssumeRoleWithWebIdentityProvider.METHOD:
         raise UnsupportedCallerCredentialsError(method=credentials.method)
     return {"source_profile": session.profile_name}
