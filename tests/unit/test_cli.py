@@ -473,6 +473,9 @@ class TestGivenAwsProfileRoles:
         [
             pytest.param(["--up"], Stack.up.__name__, AwsRoleKind.DEPLOY, id="up-changes-resources"),
             pytest.param([], Stack.preview.__name__, AwsRoleKind.PREVIEW, id="preview-only-reads"),
+            pytest.param(
+                ["--refresh"], Stack.refresh.__name__, AwsRoleKind.DEPLOY, id="refresh-without-preview-rewrites-state"
+            ),
         ],
     )
     def test_When_action_runs__Then_its_pulumi_command_runs_inside_the_role_profiles_for_that_action(

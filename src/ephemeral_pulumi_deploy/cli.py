@@ -155,7 +155,8 @@ def run_cli(
         with _role_profiles_for(AwsRoleKind.DEPLOY, aws_profile_roles=aws_profile_roles):
             response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
     elif args.refresh and not args.preview:
-        response = stack.refresh(on_output=print)
+        with _role_profiles_for(AwsRoleKind.DEPLOY, aws_profile_roles=aws_profile_roles):
+            response = stack.refresh(on_output=print)
     else:  # plan only
         # TODO: Make use of this feature to guarantee the plan is what is actually executed https://www.pulumi.com/blog/announcing-public-preview-update-plans/
         with _role_profiles_for(AwsRoleKind.PREVIEW, aws_profile_roles=aws_profile_roles):
