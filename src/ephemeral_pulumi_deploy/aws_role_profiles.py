@@ -48,16 +48,20 @@ def _user_aws_config(config_file: str | None) -> configparser.RawConfigParser:
     return config
 
 
+def _write_temporary_config(config: configparser.RawConfigParser) -> Path:
+    config_file = Path(tempfile.mkdtemp()) / "config"
+    with config_file.open("w") as file:
+        config.write(file)
+    return config_file
+
+
 @contextmanager
 def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
     original_config_file = os.environ.get("AWS_CONFIG_FILE")
     config = _user_aws_config(original_config_file)
     for profile, role_arn in profile_role_arns.items():
         config[f"profile {profile}"] = {"role_arn": role_arn}
-    config_file = Path(tempfile.mkdtemp()) / "config"
-    with config_file.open("w") as file:
-        config.write(file)
-    os.environ["AWS_CONFIG_FILE"] = str(config_file)
+    os.environ["AWS_CONFIG_FILE"] = str(_write_temporary_config(config))
     try:
         yield
     finally:
