@@ -1,5 +1,7 @@
 from . import cli
 from . import utils
+from .aws_role_profiles import UnsupportedCallerCredentialsError
+from .aws_role_profiles import aws_role_profiles
 from .cli import run_cli
 from .utils import append_resource_suffix
 from .utils import common_tags
@@ -9,7 +11,9 @@ from .utils import get_config
 from .utils import get_config_str
 
 __all__ = [
+    "UnsupportedCallerCredentialsError",
     "append_resource_suffix",
+    "aws_role_profiles",
     "cli",
     "common_tags",
     "common_tags_native",
