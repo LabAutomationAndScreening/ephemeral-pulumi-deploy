@@ -13,6 +13,8 @@ from botocore.credentials import EnvProvider
 from botocore.credentials import InstanceMetadataProvider
 from botocore.exceptions import NoCredentialsError
 
+_ROLE_SESSION_NAME = "pulumi"
+
 
 class UnsupportedCallerCredentialsError(Exception):
     def __init__(self, *, method: str):
@@ -60,7 +62,7 @@ def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
     original_config_file = os.environ.get("AWS_CONFIG_FILE")
     config = _user_aws_config(original_config_file)
     for profile, role_arn in profile_role_arns.items():
-        config[f"profile {profile}"] = {"role_arn": role_arn}
+        config[f"profile {profile}"] = {"role_arn": role_arn, "role_session_name": _ROLE_SESSION_NAME}
     os.environ["AWS_CONFIG_FILE"] = str(_write_temporary_config(config))
     try:
         yield

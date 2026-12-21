@@ -14,6 +14,7 @@ from botocore.exceptions import NoCredentialsError
 from faker import Faker
 from pytest_mock import MockerFixture
 
+from ephemeral_pulumi_deploy.aws_role_profiles import _ROLE_SESSION_NAME
 from ephemeral_pulumi_deploy.aws_role_profiles import UnsupportedCallerCredentialsError
 from ephemeral_pulumi_deploy.aws_role_profiles import _caller_credentials_setting
 from ephemeral_pulumi_deploy.aws_role_profiles import aws_role_profiles
@@ -168,7 +169,7 @@ class TestCallerCredentialsSetting:
 
 
 class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
-    def test_Given_a_profile_name_and_role__Then_boto3_sees_a_profile_of_that_name_assuming_the_role(
+    def test_Given_a_profile_name_and_role__Then_boto3_sees_a_profile_of_that_name_assuming_the_role_under_the_library_session_name(
         self,
     ) -> None:
         profile = self.faker.word()
@@ -180,6 +181,7 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
             scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
 
         assert scoped_config["role_arn"] == role_arn
+        assert scoped_config["role_session_name"] == _ROLE_SESSION_NAME
 
     def test_Given_user_aws_config_has_a_profile__Then_boto3_still_sees_it(
         self, user_config_file_with_no_other_sign_in: Path
