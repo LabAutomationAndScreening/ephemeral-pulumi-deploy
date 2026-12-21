@@ -41,11 +41,15 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
 
 @contextmanager
 def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
+    original_config_file = os.environ.get("AWS_CONFIG_FILE")
+    user_config = ""
+    if original_config_file is not None:
+        user_config = Path(original_config_file).read_text()
     config_file = Path(tempfile.mkdtemp()) / "config"
     _ = config_file.write_text(
-        "".join(f"[profile {profile}]\nrole_arn = {role_arn}\n" for profile, role_arn in profile_role_arns.items())
+        user_config
+        + "".join(f"[profile {profile}]\nrole_arn = {role_arn}\n" for profile, role_arn in profile_role_arns.items())
     )
-    original_config_file = os.environ.get("AWS_CONFIG_FILE")
     os.environ["AWS_CONFIG_FILE"] = str(config_file)
     try:
         yield

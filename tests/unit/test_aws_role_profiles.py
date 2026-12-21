@@ -207,3 +207,16 @@ class TestAwsRoleProfiles:
 
         assert config_file_inside != str(user_config_file_with_no_other_sign_in)
         assert os.environ["AWS_CONFIG_FILE"] == str(user_config_file_with_no_other_sign_in)
+
+    def test_Given_user_aws_config_has_a_profile__When_inside__Then_boto3_still_sees_it(
+        self, user_config_file_with_no_other_sign_in: Path
+    ) -> None:
+        user_profile = self.faker.unique.word()
+        _ = user_config_file_with_no_other_sign_in.write_text(
+            f"[profile {user_profile}]\nregion = {self.faker.word()}\n"
+        )
+
+        with aws_role_profiles({self.faker.unique.word(): _random_role_arn(self.faker)}):
+            available_profiles = boto3.Session().available_profiles
+
+        assert user_profile in available_profiles
