@@ -16,7 +16,7 @@ from pytest_mock import MockerFixture
 
 from ephemeral_pulumi_deploy import UnsupportedCallerCredentialsError
 from ephemeral_pulumi_deploy import aws_role_profiles
-from ephemeral_pulumi_deploy.aws_role_profiles import _ROLE_SESSION_NAME
+from ephemeral_pulumi_deploy.role_profiles import _ROLE_SESSION_NAME
 
 
 @pytest.fixture(autouse=True)
