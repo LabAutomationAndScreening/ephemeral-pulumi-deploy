@@ -91,6 +91,15 @@ def _load_stack(
         sys.exit(1)
 
 
+def _role_kind_for(args: argparse.Namespace) -> AwsRoleKind:
+    if args.up:
+        return AwsRoleKind.DEPLOY
+    if args.refresh:
+        if not args.preview:
+            return AwsRoleKind.DEPLOY
+    return AwsRoleKind.PREVIEW
+
+
 def _role_profiles_for(
     role_kind: AwsRoleKind, *, aws_profile_roles: Callable[[AwsRoleKind], Mapping[str, str]] | None
 ) -> AbstractContextManager[None]:
@@ -151,15 +160,13 @@ def run_cli(
         # 'on_event': print   # TODO: figure out how to log these? Seems too verbose to print to stdout though
     }
 
-    if args.up:
-        with _role_profiles_for(AwsRoleKind.DEPLOY, aws_profile_roles=aws_profile_roles):
+    with _role_profiles_for(_role_kind_for(args), aws_profile_roles=aws_profile_roles):
+        if args.up:
             response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
-    elif args.refresh and not args.preview:
-        with _role_profiles_for(AwsRoleKind.DEPLOY, aws_profile_roles=aws_profile_roles):
+        elif args.refresh and not args.preview:
             response = stack.refresh(on_output=print)
-    else:  # plan only
-        # TODO: Make use of this feature to guarantee the plan is what is actually executed https://www.pulumi.com/blog/announcing-public-preview-update-plans/
-        with _role_profiles_for(AwsRoleKind.PREVIEW, aws_profile_roles=aws_profile_roles):
+        else:  # plan only
+            # TODO: Make use of this feature to guarantee the plan is what is actually executed https://www.pulumi.com/blog/announcing-public-preview-update-plans/
             response = stack.preview(**up_and_preview_kwargs, refresh=args.refresh)
 
     response_str = result_to_str(response)
