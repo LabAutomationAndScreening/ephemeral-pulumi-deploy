@@ -468,40 +468,30 @@ class TestGivenAwsProfileRoles:
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
 
-    def test_When_up__Then_it_runs_inside_the_deploy_role_profiles(self, mocker: MockerFixture):
+    @pytest.mark.parametrize(
+        ("action_flags", "stack_method", "role_kind"),
+        [
+            pytest.param(["--up"], Stack.up.__name__, AwsRoleKind.DEPLOY, id="up-changes-resources"),
+            pytest.param([], Stack.preview.__name__, AwsRoleKind.PREVIEW, id="preview-only-reads"),
+        ],
+    )
+    def test_When_action_runs__Then_its_pulumi_command_runs_inside_the_role_profiles_for_that_action(
+        self, mocker: MockerFixture, action_flags: list[str], stack_method: str, role_kind: AwsRoleKind
+    ):
         profile = self.faker.word()
         stack = _select_stack(mocker)
-        profiles_seen_by_up: list[list[str]] = []
+        profiles_seen_by_pulumi: list[list[str]] = []
 
         def record_profiles(*_: object, **__: object) -> object:
-            profiles_seen_by_up.append(boto3.Session().available_profiles)
+            profiles_seen_by_pulumi.append(boto3.Session().available_profiles)
             return DEFAULT
 
-        _ = mocker.patch.object(Stack, Stack.up.__name__, autospec=True, side_effect=record_profiles)
+        _ = mocker.patch.object(Stack, stack_method, autospec=True, side_effect=record_profiles)
         _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, return_value=stack)
-        _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, "--up"])
+        _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, *action_flags])
         aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
 
         run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
 
-        aws_profile_roles.assert_called_once_with(AwsRoleKind.DEPLOY)
-        assert profiles_seen_by_up == [[profile]]
-
-    def test_When_preview__Then_it_runs_inside_the_preview_role_profiles(self, mocker: MockerFixture):
-        profile = self.faker.word()
-        stack = _select_stack(mocker)
-        profiles_seen_by_preview: list[list[str]] = []
-
-        def record_profiles(*_: object, **__: object) -> object:
-            profiles_seen_by_preview.append(boto3.Session().available_profiles)
-            return DEFAULT
-
-        _ = mocker.patch.object(Stack, Stack.preview.__name__, autospec=True, side_effect=record_profiles)
-        _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, return_value=stack)
-        _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name])
-        aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
-
-        run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
-
-        aws_profile_roles.assert_called_once_with(AwsRoleKind.PREVIEW)
-        assert profiles_seen_by_preview == [[profile]]
+        aws_profile_roles.assert_called_once_with(role_kind)
+        assert profiles_seen_by_pulumi == [[profile]]
