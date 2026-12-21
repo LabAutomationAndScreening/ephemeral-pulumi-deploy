@@ -18,7 +18,7 @@ from ephemeral_pulumi_deploy.aws_role_profiles import _caller_credentials_settin
 from ephemeral_pulumi_deploy.aws_role_profiles import aws_role_profiles
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def user_config_file_with_no_other_sign_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     config_file = tmp_path / "user-aws-config"
     config_file.touch()
@@ -106,9 +106,7 @@ class TestCallerCredentialsSetting:
     ) -> None:
         _ = self._sign_in_through_profile()
         self.monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_FILE", self.faker.file_path())
-        self.monkeypatch.setenv(
-            "AWS_ROLE_ARN", f"arn:aws:iam::{self.faker.numerify('############')}:role/{self.faker.word()}"
-        )
+        self.monkeypatch.setenv("AWS_ROLE_ARN", _random_role_arn(self.faker))
 
         with pytest.raises(
             UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)
@@ -120,7 +118,7 @@ class TestCallerCredentialsSetting:
     ) -> None:
         user_profile = self._sign_in_through_profile()
         _ = self.user_config_file.write_text(
-            f"[profile {user_profile}]\nrole_arn = arn:aws:iam::{self.faker.numerify('############')}:role/{self.faker.word()}\nweb_identity_token_file = {self.faker.file_path()}"
+            f"[profile {user_profile}]\nrole_arn = {_random_role_arn(self.faker)}\nweb_identity_token_file = {self.faker.file_path()}"
         )
 
         setting = _caller_credentials_setting(boto3.Session())
@@ -152,11 +150,8 @@ class TestCallerCredentialsSetting:
 
 class TestWhenInsideAwsRoleProfiles:
     @pytest.fixture(autouse=True)
-    def _setup(
-        self, faker: Faker, monkeypatch: pytest.MonkeyPatch, user_config_file_with_no_other_sign_in: Path
-    ) -> None:
+    def _setup(self, faker: Faker, monkeypatch: pytest.MonkeyPatch) -> None:
         self.faker = faker
-        self.user_config_file = user_config_file_with_no_other_sign_in
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
 
