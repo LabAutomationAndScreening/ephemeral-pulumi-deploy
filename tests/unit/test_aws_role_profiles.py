@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 import boto3
+import botocore.session
 import pytest
 from botocore.credentials import AssumeRoleWithWebIdentityProvider
 from botocore.credentials import ContainerProvider
@@ -14,6 +15,30 @@ from pytest_mock import MockerFixture
 
 from ephemeral_pulumi_deploy.aws_role_profiles import UnsupportedCallerCredentialsError
 from ephemeral_pulumi_deploy.aws_role_profiles import _caller_credentials_setting
+from ephemeral_pulumi_deploy.aws_role_profiles import aws_role_profiles
+
+
+@pytest.fixture
+def user_config_file_with_no_other_sign_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    config_file = tmp_path / "user-aws-config"
+    config_file.touch()
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(config_file))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "no-credentials-file"))
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
+    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
+    monkeypatch.delenv("AWS_WEB_IDENTITY_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("AWS_ROLE_ARN", raising=False)
+    monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", raising=False)
+    monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", raising=False)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    return config_file
+
+
+def _random_role_arn(faker: Faker) -> str:
+    return f"arn:aws:iam::{faker.numerify('############')}:role/{faker.word()}"
 
 
 class TestCallerCredentialsSetting:
@@ -24,24 +49,17 @@ class TestCallerCredentialsSetting:
     """
 
     @pytest.fixture(autouse=True)
-    def _setup(self, faker: Faker, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def _setup(
+        self,
+        faker: Faker,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        user_config_file_with_no_other_sign_in: Path,
+    ) -> None:
         self.faker = faker
         self.mocker = mocker
         self.monkeypatch = monkeypatch
-        self.user_config_file = tmp_path / "user-aws-config"
-        self.user_config_file.touch()
-        monkeypatch.setenv("AWS_CONFIG_FILE", str(self.user_config_file))
-        monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "no-credentials-file"))
-        monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
-        monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
-        monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
-        monkeypatch.delenv("AWS_PROFILE", raising=False)
-        monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
-        monkeypatch.delenv("AWS_WEB_IDENTITY_TOKEN_FILE", raising=False)
-        monkeypatch.delenv("AWS_ROLE_ARN", raising=False)
-        monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", raising=False)
-        monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", raising=False)
-        monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+        self.user_config_file = user_config_file_with_no_other_sign_in
 
     def _sign_in_through_profile(self) -> str:
         profile = self.faker.word()
@@ -130,3 +148,25 @@ class TestCallerCredentialsSetting:
         setting = _caller_credentials_setting(boto3.Session())
 
         assert setting == {"credential_source": credential_source}
+
+
+class TestWhenInsideAwsRoleProfiles:
+    @pytest.fixture(autouse=True)
+    def _setup(
+        self, faker: Faker, monkeypatch: pytest.MonkeyPatch, user_config_file_with_no_other_sign_in: Path
+    ) -> None:
+        self.faker = faker
+        self.user_config_file = user_config_file_with_no_other_sign_in
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
+
+    def test_Given_a_profile_name_and_role__Then_boto3_sees_a_profile_of_that_name_assuming_the_role(self) -> None:
+        profile = self.faker.word()
+        role_arn = _random_role_arn(self.faker)
+
+        with aws_role_profiles({profile: role_arn}):
+            available_profiles = boto3.Session().available_profiles
+            assert profile in available_profiles
+            scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
+
+        assert scoped_config["role_arn"] == role_arn

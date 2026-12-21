@@ -1,4 +1,9 @@
 import os
+import tempfile
+from collections.abc import Generator
+from collections.abc import Mapping
+from contextlib import contextmanager
+from pathlib import Path
 
 import boto3
 from botocore.credentials import AssumeRoleWithWebIdentityProvider
@@ -32,3 +37,13 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
     if session.profile_name not in session.available_profiles:
         raise UnsupportedCallerCredentialsError(method=credentials.method)
     return {"source_profile": session.profile_name}
+
+
+@contextmanager
+def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
+    config_file = Path(tempfile.mkdtemp()) / "config"
+    _ = config_file.write_text(
+        "".join(f"[profile {profile}]\nrole_arn = {role_arn}\n" for profile, role_arn in profile_role_arns.items())
+    )
+    os.environ["AWS_CONFIG_FILE"] = str(config_file)
+    yield
