@@ -2,6 +2,7 @@ from pathlib import Path
 
 import boto3
 import pytest
+from botocore.credentials import ContainerProvider
 from botocore.credentials import Credentials
 from botocore.credentials import EnvProvider
 from botocore.credentials import InstanceMetadataProvider
@@ -42,15 +43,24 @@ class TestCallerCredentialsSetting:
 
         assert setting == {"credential_source": EnvProvider.CANONICAL_NAME}
 
-    def test_Given_signed_in_through_ec2_instance_role__Then_profile_takes_credentials_from_instance_metadata(
-        self, mocker: MockerFixture
+    @pytest.mark.parametrize(
+        ("method", "credential_source"),
+        [
+            pytest.param(
+                InstanceMetadataProvider.METHOD, InstanceMetadataProvider.CANONICAL_NAME, id="ec2-instance-role"
+            ),
+            pytest.param(ContainerProvider.METHOD, ContainerProvider.CANONICAL_NAME, id="container-role"),
+        ],
+    )
+    def test_Given_signed_in_through_role_of_the_machine__Then_profile_takes_credentials_from_that_role(
+        self, mocker: MockerFixture, method: str, credential_source: str
     ) -> None:
         _ = mocker.patch.object(
             boto3.Session,
             boto3.Session.get_credentials.__name__,
-            return_value=Credentials(self.faker.pystr(), self.faker.pystr(), method=InstanceMetadataProvider.METHOD),
+            return_value=Credentials(self.faker.pystr(), self.faker.pystr(), method=method),
         )
 
         setting = _caller_credentials_setting(boto3.Session())
 
-        assert setting == {"credential_source": InstanceMetadataProvider.CANONICAL_NAME}
+        assert setting == {"credential_source": credential_source}
