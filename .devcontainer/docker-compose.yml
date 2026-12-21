@@ -20,7 +20,7 @@ services:
       - python_venv:/workspaces/ephemeral-pulumi-deploy/.venv
     command: sleep infinity
     ports:
-      - "54296:2222"
+      - "28721:2222"
     environment:
       - AWS_PROFILE=localstack
       - AWS_DEFAULT_REGION=us-east-1
