@@ -1,6 +1,7 @@
 from . import cli
 from . import utils
 from .cli import run_cli
+from .role_profiles import AwsRoleKind
 from .role_profiles import UnsupportedCallerCredentialsError
 from .role_profiles import aws_role_profiles
 from .utils import append_resource_suffix
@@ -11,6 +12,7 @@ from .utils import get_config
 from .utils import get_config_str
 
 __all__ = [
+    "AwsRoleKind",
     "UnsupportedCallerCredentialsError",
     "append_resource_suffix",
     "aws_role_profiles",

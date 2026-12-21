@@ -4,6 +4,7 @@ import tempfile
 from collections.abc import Generator
 from collections.abc import Mapping
 from contextlib import contextmanager
+from enum import StrEnum
 from pathlib import Path
 
 import boto3
@@ -12,6 +13,12 @@ from botocore.credentials import ContainerProvider
 from botocore.credentials import EnvProvider
 from botocore.credentials import InstanceMetadataProvider
 from botocore.exceptions import NoCredentialsError
+
+
+class AwsRoleKind(StrEnum):
+    PREVIEW = "preview"
+    DEPLOY = "deploy"
+
 
 _ROLE_SESSION_NAME = "pulumi"
 

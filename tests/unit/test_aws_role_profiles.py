@@ -17,30 +17,13 @@ from pytest_mock import MockerFixture
 from ephemeral_pulumi_deploy import UnsupportedCallerCredentialsError
 from ephemeral_pulumi_deploy import aws_role_profiles
 from ephemeral_pulumi_deploy.role_profiles import _ROLE_SESSION_NAME
+from tests.unit.aws_helpers import isolate_aws_sign_in
+from tests.unit.aws_helpers import random_role_arn
 
 
 @pytest.fixture(autouse=True)
 def user_config_file_with_no_other_sign_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    config_file = tmp_path / "user-aws-config"
-    config_file.touch()
-    monkeypatch.setenv("AWS_CONFIG_FILE", str(config_file))
-    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "no-credentials-file"))
-    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
-    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
-    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
-    monkeypatch.delenv("AWS_PROFILE", raising=False)
-    monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
-    monkeypatch.delenv("AWS_WEB_IDENTITY_TOKEN_FILE", raising=False)
-    monkeypatch.delenv("AWS_ROLE_ARN", raising=False)
-    monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", raising=False)
-    monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", raising=False)
-    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    return config_file
-
-
-def _random_role_arn(faker: Faker) -> str:
-    return f"arn:aws:iam::{faker.numerify('############')}:role/{faker.word()}"
+    return isolate_aws_sign_in(monkeypatch, tmp_path)
 
 
 class AwsRoleProfilesTests:
@@ -60,7 +43,7 @@ class AwsRoleProfilesTests:
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
 
     def _any_profile_role_arns(self) -> dict[str, str]:
-        return {self.faker.unique.word(): _random_role_arn(self.faker)}
+        return {self.faker.unique.word(): random_role_arn(self.faker)}
 
     def _write_config_with_a_profile(self, config_file: Path) -> str:
         profile = str(self.faker.unique.word())
@@ -104,7 +87,7 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         self,
     ) -> None:
         profile = self.faker.word()
-        role_arn = _random_role_arn(self.faker)
+        role_arn = random_role_arn(self.faker)
 
         with aws_role_profiles({profile: role_arn}):
             available_profiles = boto3.Session().available_profiles
@@ -169,7 +152,7 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         profile = self.faker.word()
         monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / self.faker.word()))
 
-        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+        with aws_role_profiles({profile: random_role_arn(self.faker)}):
             available_profiles = boto3.Session().available_profiles
 
         assert profile in available_profiles
@@ -178,9 +161,9 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         self, user_config_file_with_no_other_sign_in: Path
     ) -> None:
         profile = self.faker.word()
-        role_arn = _random_role_arn(self.faker)
+        role_arn = random_role_arn(self.faker)
         _ = user_config_file_with_no_other_sign_in.write_text(
-            f"[profile {profile}]\nrole_arn = {_random_role_arn(self.faker)}\n"
+            f"[profile {profile}]\nrole_arn = {random_role_arn(self.faker)}\n"
         )
 
         with aws_role_profiles({profile: role_arn}):
@@ -192,7 +175,7 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         user_profile = self._sign_in_through_profile()
         profile = self.faker.unique.word()
 
-        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+        with aws_role_profiles({profile: random_role_arn(self.faker)}):
             credential_setting = self._credential_setting_of(profile)
 
         assert credential_setting == {"source_profile": user_profile}
@@ -202,11 +185,11 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
     ) -> None:
         user_profile = self._sign_in_through_profile()
         _ = self.user_config_file.write_text(
-            f"[profile {user_profile}]\nrole_arn = {_random_role_arn(self.faker)}\nweb_identity_token_file = {self.faker.file_path()}"
+            f"[profile {user_profile}]\nrole_arn = {random_role_arn(self.faker)}\nweb_identity_token_file = {self.faker.file_path()}"
         )
         profile = self.faker.unique.word()
 
-        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+        with aws_role_profiles({profile: random_role_arn(self.faker)}):
             credential_setting = self._credential_setting_of(profile)
 
         assert credential_setting == {"source_profile": user_profile}
@@ -226,14 +209,14 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         self._sign_in_without_profile(method=method)
         profile = self.faker.unique.word()
 
-        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+        with aws_role_profiles({profile: random_role_arn(self.faker)}):
             credential_setting = self._credential_setting_of(profile)
 
         assert credential_setting == {"credential_source": credential_source}
 
     def test_Given_two_profiles__Then_boto3_sees_each_assuming_its_own_role(self) -> None:
         first_profile, second_profile = self.faker.unique.word(), self.faker.unique.word()
-        first_role_arn, second_role_arn = _random_role_arn(self.faker), _random_role_arn(self.faker)
+        first_role_arn, second_role_arn = random_role_arn(self.faker), random_role_arn(self.faker)
 
         with aws_role_profiles({first_profile: first_role_arn, second_profile: second_role_arn}):
             first_config = self._scoped_config_of(first_profile)
@@ -315,7 +298,7 @@ class TestWhenEntering(AwsRoleProfilesTests):
     ) -> None:
         _ = self._sign_in_through_profile()
         self.monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_FILE", self.faker.file_path())
-        self.monkeypatch.setenv("AWS_ROLE_ARN", _random_role_arn(self.faker))
+        self.monkeypatch.setenv("AWS_ROLE_ARN", random_role_arn(self.faker))
 
         with pytest.raises(
             UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)

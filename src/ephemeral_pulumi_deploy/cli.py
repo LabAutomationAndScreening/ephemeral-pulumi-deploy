@@ -5,14 +5,16 @@ import os
 import sys
 from collections.abc import Callable
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
+from contextlib import nullcontext
 from typing import Any
-from typing import Literal
 
 from pulumi.automation import PulumiFn
 from pulumi.automation import Stack
 from pulumi.automation import StackNotFoundError
 from typing_extensions import TypedDict
 
+from .role_profiles import AwsRoleKind
 from .role_profiles import aws_role_profiles
 from .utils import PROTECTED_ENVS
 from .utils import get_env_from_cli_input
@@ -89,12 +91,20 @@ def _load_stack(
         sys.exit(1)
 
 
+def _role_profiles_for(
+    role_kind: AwsRoleKind, *, aws_profile_roles: Callable[[AwsRoleKind], Mapping[str, str]] | None
+) -> AbstractContextManager[None]:
+    if aws_profile_roles is None:
+        return nullcontext()
+    return aws_role_profiles(aws_profile_roles(role_kind))
+
+
 # TODO: consider accepting Mapping[str, object] so callers can pass dicts with narrower value types. get_stack would then need to write its injected keys into a copy instead of the caller's dict, and narrow the values it reads to str.
 def run_cli(
     *,
     stack_config: dict[str, Any],  # pyrefly: ignore[explicit-any] # matches Pulumi's own StackSettings.config type, and lets callers pass dicts with narrower value types (dict is invariant)
     pulumi_program: PulumiFn,
-    aws_profile_roles: Callable[[Literal["preview", "deploy"]], Mapping[str, str]] | None = None,
+    aws_profile_roles: Callable[[AwsRoleKind], Mapping[str, str]] | None = None,
 ) -> None:
     args = _parse_args()
     stack_name = str(
@@ -142,10 +152,7 @@ def run_cli(
     }
 
     if args.up:
-        if aws_profile_roles is not None:
-            with aws_role_profiles(aws_profile_roles("deploy")):
-                response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
-        else:
+        with _role_profiles_for(AwsRoleKind.DEPLOY, aws_profile_roles=aws_profile_roles):
             response = stack.up(**up_and_preview_kwargs, refresh=args.refresh)
     elif args.refresh and not args.preview:
         response = stack.refresh(on_output=print)
