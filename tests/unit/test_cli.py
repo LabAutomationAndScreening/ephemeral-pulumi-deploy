@@ -19,7 +19,7 @@ from pytest_mock import MockerFixture
 
 import ephemeral_pulumi_deploy.cli as cli_module
 import ephemeral_pulumi_deploy.utils as utils_module
-from ephemeral_pulumi_deploy.cli import run_cli
+from ephemeral_pulumi_deploy import run_cli
 
 arbitrary_stack_name = str(uuid4())
 ARGPARSE_USAGE_ERROR_EXIT_CODE = 2
