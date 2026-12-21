@@ -4,6 +4,13 @@ from botocore.credentials import EnvProvider
 from botocore.credentials import InstanceMetadataProvider
 
 
+class UnsupportedCallerCredentialsError(Exception):
+    def __init__(self, *, method: str):
+        super().__init__(
+            f"The AWS credentials in use come from '{method}', which a generated role profile can't refer to. Sign in through a named AWS profile or the AWS_ACCESS_KEY_ID environment variables instead."
+        )
+
+
 def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
     credentials = session.get_credentials()
     assert credentials is not None
@@ -13,4 +20,6 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
         return {"credential_source": InstanceMetadataProvider.CANONICAL_NAME}
     if credentials.method == ContainerProvider.METHOD:
         return {"credential_source": ContainerProvider.CANONICAL_NAME}
+    if session.profile_name not in session.available_profiles:
+        raise UnsupportedCallerCredentialsError(method=credentials.method)
     return {"source_profile": session.profile_name}

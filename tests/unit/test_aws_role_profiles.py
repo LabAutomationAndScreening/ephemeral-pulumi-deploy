@@ -1,7 +1,9 @@
+import re
 from pathlib import Path
 
 import boto3
 import pytest
+from botocore.credentials import AssumeRoleWithWebIdentityProvider
 from botocore.credentials import ContainerProvider
 from botocore.credentials import Credentials
 from botocore.credentials import EnvProvider
@@ -9,6 +11,7 @@ from botocore.credentials import InstanceMetadataProvider
 from faker import Faker
 from pytest_mock import MockerFixture
 
+from ephemeral_pulumi_deploy.aws_role_profiles import UnsupportedCallerCredentialsError
 from ephemeral_pulumi_deploy.aws_role_profiles import _caller_credentials_setting
 
 
@@ -53,6 +56,22 @@ class TestCallerCredentialsSetting:
         setting = _caller_credentials_setting(boto3.Session())
 
         assert setting == {"source_profile": user_profile}
+
+    def test_Given_signed_in_without_a_profile_in_a_way_no_profile_can_refer_to__Then_error_names_the_sign_in_method(
+        self, mocker: MockerFixture
+    ) -> None:
+        _ = mocker.patch.object(
+            boto3.Session,
+            boto3.Session.get_credentials.__name__,
+            return_value=Credentials(
+                self.faker.pystr(), self.faker.pystr(), method=AssumeRoleWithWebIdentityProvider.METHOD
+            ),
+        )
+
+        with pytest.raises(
+            UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)
+        ):
+            _ = _caller_credentials_setting(boto3.Session())
 
     @pytest.mark.parametrize(
         ("method", "credential_source"),
