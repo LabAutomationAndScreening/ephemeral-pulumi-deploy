@@ -16,7 +16,6 @@ from pytest_mock import MockerFixture
 
 from ephemeral_pulumi_deploy.aws_role_profiles import _ROLE_SESSION_NAME
 from ephemeral_pulumi_deploy.aws_role_profiles import UnsupportedCallerCredentialsError
-from ephemeral_pulumi_deploy.aws_role_profiles import _caller_credentials_setting
 from ephemeral_pulumi_deploy.aws_role_profiles import aws_role_profiles
 
 
@@ -46,8 +45,17 @@ def _random_role_arn(faker: Faker) -> str:
 
 class AwsRoleProfilesTests:
     @pytest.fixture(autouse=True)
-    def _setup(self, faker: Faker, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _setup(
+        self,
+        faker: Faker,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        user_config_file_with_no_other_sign_in: Path,
+    ) -> None:
         self.faker = faker
+        self.mocker = mocker
+        self.monkeypatch = monkeypatch
+        self.user_config_file = user_config_file_with_no_other_sign_in
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
 
@@ -60,29 +68,10 @@ class AwsRoleProfilesTests:
         _ = config_file.write_text(f"[profile {profile}]\nregion = {self.faker.word()}\n")
         return profile
 
-
-class TestCallerCredentialsSetting:
-    """Tests for _caller_credentials_setting directly.
-
-    aws_role_profiles, the public context manager that writes this setting into each profile, does not exist yet.
-    Once it does, these tests move to it and check the setting in the profiles boto3 sees.
-    """
-
-    @pytest.fixture(autouse=True)
-    def _setup(
-        self,
-        faker: Faker,
-        mocker: MockerFixture,
-        monkeypatch: pytest.MonkeyPatch,
-        user_config_file_with_no_other_sign_in: Path,
-    ) -> None:
-        self.faker = faker
-        self.mocker = mocker
-        self.monkeypatch = monkeypatch
-        self.user_config_file = user_config_file_with_no_other_sign_in
-
     def _sign_in_through_profile(self) -> str:
-        profile = self.faker.word()
+        self.monkeypatch.delenv("AWS_ACCESS_KEY_ID")
+        self.monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
+        profile = str(self.faker.unique.word())
         _ = self.user_config_file.write_text(
             f"[profile {profile}]\naws_access_key_id = {self.faker.pystr()}\naws_secret_access_key = {self.faker.pystr()}"
         )
@@ -90,82 +79,21 @@ class TestCallerCredentialsSetting:
         return profile
 
     def _sign_in_without_profile(self, *, method: str) -> None:
+        self.monkeypatch.delenv("AWS_ACCESS_KEY_ID")
+        self.monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
         _ = self.mocker.patch.object(
             boto3.Session,
             boto3.Session.get_credentials.__name__,
             return_value=Credentials(self.faker.pystr(), self.faker.pystr(), method=method),
         )
 
-    def test_Given_signed_in_through_environment_keys__Then_profile_takes_credentials_from_environment(self) -> None:
-        self.monkeypatch.setenv("AWS_ACCESS_KEY_ID", self.faker.pystr())
-        self.monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", self.faker.pystr())
+    def _credential_setting_of(self, profile: str) -> dict[str, str]:
+        scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
+        return {key: scoped_config[key] for key in ("credential_source", "source_profile") if key in scoped_config}
 
-        setting = _caller_credentials_setting(boto3.Session())
-
-        assert setting == {"credential_source": EnvProvider.CANONICAL_NAME}
-
-    def test_Given_signed_in_through_named_profile__Then_profile_takes_credentials_from_it(self) -> None:
-        user_profile = self._sign_in_through_profile()
-
-        setting = _caller_credentials_setting(boto3.Session())
-
-        assert setting == {"source_profile": user_profile}
-
-    def test_Given_signed_in_without_a_profile_in_a_way_no_profile_can_refer_to__Then_error_names_the_sign_in_method(
-        self,
-    ) -> None:
-        self._sign_in_without_profile(method=AssumeRoleWithWebIdentityProvider.METHOD)
-
-        with pytest.raises(
-            UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)
-        ):
-            _ = _caller_credentials_setting(boto3.Session())
-
-    def test_Given_web_identity_in_environment_and_named_profile_with_other_credentials__Then_error_names_the_sign_in_method(
-        self,
-    ) -> None:
-        _ = self._sign_in_through_profile()
-        self.monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_FILE", self.faker.file_path())
-        self.monkeypatch.setenv("AWS_ROLE_ARN", _random_role_arn(self.faker))
-
-        with pytest.raises(
-            UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)
-        ):
-            _ = _caller_credentials_setting(boto3.Session())
-
-    def test_Given_signed_in_through_profile_that_configures_web_identity__Then_profile_takes_credentials_from_it(
-        self,
-    ) -> None:
-        user_profile = self._sign_in_through_profile()
-        _ = self.user_config_file.write_text(
-            f"[profile {user_profile}]\nrole_arn = {_random_role_arn(self.faker)}\nweb_identity_token_file = {self.faker.file_path()}"
-        )
-
-        setting = _caller_credentials_setting(boto3.Session())
-
-        assert setting == {"source_profile": user_profile}
-
-    def test_Given_not_signed_in__Then_error_says_no_credentials_were_found(self) -> None:
-        with pytest.raises(NoCredentialsError):  # noqa: PT011 # botocore's message is fixed, so the type is the whole assertion
-            _ = _caller_credentials_setting(boto3.Session())
-
-    @pytest.mark.parametrize(
-        ("method", "credential_source"),
-        [
-            pytest.param(
-                InstanceMetadataProvider.METHOD, InstanceMetadataProvider.CANONICAL_NAME, id="ec2-instance-role"
-            ),
-            pytest.param(ContainerProvider.METHOD, ContainerProvider.CANONICAL_NAME, id="container-role"),
-        ],
-    )
-    def test_Given_signed_in_through_role_of_the_machine__Then_profile_takes_credentials_from_that_role(
-        self, method: str, credential_source: str
-    ) -> None:
-        self._sign_in_without_profile(method=method)
-
-        setting = _caller_credentials_setting(boto3.Session())
-
-        assert setting == {"credential_source": credential_source}
+    def _enter_with_any_profiles(self) -> None:
+        with aws_role_profiles(self._any_profile_role_arns()):
+            pass
 
 
 class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
@@ -179,10 +107,11 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
             available_profiles = boto3.Session().available_profiles
             assert profile in available_profiles
             scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
+            credential_setting = self._credential_setting_of(profile)
 
         assert scoped_config["role_arn"] == role_arn
         assert scoped_config["role_session_name"] == _ROLE_SESSION_NAME
-        assert scoped_config["credential_source"] == EnvProvider.CANONICAL_NAME
+        assert credential_setting == {"credential_source": EnvProvider.CANONICAL_NAME}
 
     def test_Given_user_aws_config_has_a_profile__Then_boto3_still_sees_it(
         self, user_config_file_with_no_other_sign_in: Path
@@ -256,6 +185,49 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
 
         assert scoped_config["role_arn"] == role_arn
 
+    def test_Given_signed_in_through_named_profile__Then_generated_profile_takes_credentials_from_it(self) -> None:
+        user_profile = self._sign_in_through_profile()
+        profile = self.faker.unique.word()
+
+        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+            credential_setting = self._credential_setting_of(profile)
+
+        assert credential_setting == {"source_profile": user_profile}
+
+    def test_Given_signed_in_through_profile_that_configures_web_identity__Then_generated_profile_takes_credentials_from_it(
+        self,
+    ) -> None:
+        user_profile = self._sign_in_through_profile()
+        _ = self.user_config_file.write_text(
+            f"[profile {user_profile}]\nrole_arn = {_random_role_arn(self.faker)}\nweb_identity_token_file = {self.faker.file_path()}"
+        )
+        profile = self.faker.unique.word()
+
+        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+            credential_setting = self._credential_setting_of(profile)
+
+        assert credential_setting == {"source_profile": user_profile}
+
+    @pytest.mark.parametrize(
+        ("method", "credential_source"),
+        [
+            pytest.param(
+                InstanceMetadataProvider.METHOD, InstanceMetadataProvider.CANONICAL_NAME, id="ec2-instance-role"
+            ),
+            pytest.param(ContainerProvider.METHOD, ContainerProvider.CANONICAL_NAME, id="container-role"),
+        ],
+    )
+    def test_Given_signed_in_through_role_of_the_machine__Then_generated_profile_takes_credentials_from_that_role(
+        self, method: str, credential_source: str
+    ) -> None:
+        self._sign_in_without_profile(method=method)
+        profile = self.faker.unique.word()
+
+        with aws_role_profiles({profile: _random_role_arn(self.faker)}):
+            credential_setting = self._credential_setting_of(profile)
+
+        assert credential_setting == {"credential_source": credential_source}
+
 
 class TestWhenWrappedCodeFinishes(AwsRoleProfilesTests):
     def test_Given_aws_config_file_was_set__Then_it_is_set_back(
@@ -296,3 +268,34 @@ class TestWhenWrappedCodeRaises(AwsRoleProfilesTests):
 
         assert config_file_inside != str(user_config_file_with_no_other_sign_in)
         assert os.environ["AWS_CONFIG_FILE"] == str(user_config_file_with_no_other_sign_in)
+
+
+class TestWhenEntering(AwsRoleProfilesTests):
+    def test_Given_signed_in_without_a_profile_in_a_way_no_profile_can_refer_to__Then_error_names_the_sign_in_method(
+        self,
+    ) -> None:
+        self._sign_in_without_profile(method=AssumeRoleWithWebIdentityProvider.METHOD)
+
+        with pytest.raises(
+            UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)
+        ):
+            self._enter_with_any_profiles()
+
+    def test_Given_web_identity_in_environment_and_named_profile_with_other_credentials__Then_error_names_the_sign_in_method(
+        self,
+    ) -> None:
+        _ = self._sign_in_through_profile()
+        self.monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_FILE", self.faker.file_path())
+        self.monkeypatch.setenv("AWS_ROLE_ARN", _random_role_arn(self.faker))
+
+        with pytest.raises(
+            UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)
+        ):
+            self._enter_with_any_profiles()
+
+    def test_Given_not_signed_in__Then_error_says_no_credentials_were_found(self) -> None:
+        self.monkeypatch.delenv("AWS_ACCESS_KEY_ID")
+        self.monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
+
+        with pytest.raises(NoCredentialsError):  # noqa: PT011 # botocore's message is fixed, so the type is the whole assertion
+            self._enter_with_any_profiles()
