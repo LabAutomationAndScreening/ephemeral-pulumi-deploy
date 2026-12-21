@@ -37,7 +37,16 @@ class TestCallerCredentialsSetting:
         monkeypatch.delenv("AWS_PROFILE", raising=False)
         monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
         monkeypatch.delenv("AWS_WEB_IDENTITY_TOKEN_FILE", raising=False)
+        monkeypatch.delenv("AWS_ROLE_ARN", raising=False)
         monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+    def _sign_in_through_profile(self) -> str:
+        profile = self.faker.word()
+        _ = self.user_config_file.write_text(
+            f"[profile {profile}]\naws_access_key_id = {self.faker.pystr()}\naws_secret_access_key = {self.faker.pystr()}"
+        )
+        self.monkeypatch.setenv("AWS_PROFILE", profile)
+        return profile
 
     def _sign_in_without_profile(self, *, method: str) -> None:
         _ = self.mocker.patch.object(
@@ -55,11 +64,7 @@ class TestCallerCredentialsSetting:
         assert setting == {"credential_source": EnvProvider.CANONICAL_NAME}
 
     def test_Given_signed_in_through_named_profile__Then_profile_takes_credentials_from_it(self) -> None:
-        user_profile = self.faker.word()
-        _ = self.user_config_file.write_text(
-            f"[profile {user_profile}]\naws_access_key_id = {self.faker.pystr()}\naws_secret_access_key = {self.faker.pystr()}"
-        )
-        self.monkeypatch.setenv("AWS_PROFILE", user_profile)
+        user_profile = self._sign_in_through_profile()
 
         setting = _caller_credentials_setting(boto3.Session())
 
@@ -78,11 +83,7 @@ class TestCallerCredentialsSetting:
     def test_Given_web_identity_in_environment_and_named_profile_with_other_credentials__Then_error_names_the_sign_in_method(
         self,
     ) -> None:
-        user_profile = self.faker.word()
-        _ = self.user_config_file.write_text(
-            f"[profile {user_profile}]\naws_access_key_id = {self.faker.pystr()}\naws_secret_access_key = {self.faker.pystr()}"
-        )
-        self.monkeypatch.setenv("AWS_PROFILE", user_profile)
+        _ = self._sign_in_through_profile()
         self.monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_FILE", self.faker.file_path())
         self.monkeypatch.setenv(
             "AWS_ROLE_ARN", f"arn:aws:iam::{self.faker.numerify('############')}:role/{self.faker.word()}"
