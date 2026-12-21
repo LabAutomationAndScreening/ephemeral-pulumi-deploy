@@ -50,8 +50,8 @@ def _user_aws_config(config_file: str | None) -> configparser.RawConfigParser:
     return config
 
 
-def _write_temporary_config(config: configparser.RawConfigParser) -> Path:
-    config_file = Path(tempfile.mkdtemp()) / "config"
+def _write_config(config: configparser.RawConfigParser, *, directory: Path) -> Path:
+    config_file = directory / "config"
     with config_file.open("w") as file:
         config.write(file)
     return config_file
@@ -68,11 +68,12 @@ def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
             "role_session_name": _ROLE_SESSION_NAME,
             **credentials_setting,
         }
-    os.environ["AWS_CONFIG_FILE"] = str(_write_temporary_config(config))
-    try:
-        yield
-    finally:
-        if original_config_file is None:
-            del os.environ["AWS_CONFIG_FILE"]
-        else:
-            os.environ["AWS_CONFIG_FILE"] = original_config_file
+    with tempfile.TemporaryDirectory() as config_dir:
+        os.environ["AWS_CONFIG_FILE"] = str(_write_config(config, directory=Path(config_dir)))
+        try:
+            yield
+        finally:
+            if original_config_file is None:
+                del os.environ["AWS_CONFIG_FILE"]
+            else:
+                os.environ["AWS_CONFIG_FILE"] = original_config_file

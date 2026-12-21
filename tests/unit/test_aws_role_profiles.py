@@ -247,6 +247,13 @@ class TestWhenWrappedCodeFinishes(AwsRoleProfilesTests):
 
         assert "AWS_CONFIG_FILE" not in os.environ
 
+    def test_Then_generated_config_file_is_deleted(self) -> None:
+        with aws_role_profiles(self._any_profile_role_arns()):
+            generated_config_file = Path(os.environ["AWS_CONFIG_FILE"])
+            assert generated_config_file.exists()
+
+        assert not generated_config_file.exists()
+
 
 class TestWhenWrappedCodeRaises(AwsRoleProfilesTests):
     def test_Given_aws_config_file_was_set__Then_it_is_set_back(
