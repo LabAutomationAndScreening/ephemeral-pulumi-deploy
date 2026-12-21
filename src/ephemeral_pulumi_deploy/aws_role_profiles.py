@@ -60,9 +60,14 @@ def _write_temporary_config(config: configparser.RawConfigParser) -> Path:
 @contextmanager
 def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
     original_config_file = os.environ.get("AWS_CONFIG_FILE")
+    credentials_setting = _caller_credentials_setting(boto3.Session())
     config = _user_aws_config(original_config_file)
     for profile, role_arn in profile_role_arns.items():
-        config[f"profile {profile}"] = {"role_arn": role_arn, "role_session_name": _ROLE_SESSION_NAME}
+        config[f"profile {profile}"] = {
+            "role_arn": role_arn,
+            "role_session_name": _ROLE_SESSION_NAME,
+            **credentials_setting,
+        }
     os.environ["AWS_CONFIG_FILE"] = str(_write_temporary_config(config))
     try:
         yield

@@ -169,7 +169,7 @@ class TestCallerCredentialsSetting:
 
 
 class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
-    def test_Given_a_profile_name_and_role__Then_boto3_sees_a_profile_of_that_name_assuming_the_role_under_the_library_session_name(
+    def test_Given_a_profile_name_and_role__Then_boto3_sees_that_profile_set_up_to_assume_the_role_with_the_caller_credentials(
         self,
     ) -> None:
         profile = self.faker.word()
@@ -182,6 +182,7 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
 
         assert scoped_config["role_arn"] == role_arn
         assert scoped_config["role_session_name"] == _ROLE_SESSION_NAME
+        assert scoped_config["credential_source"] == EnvProvider.CANONICAL_NAME
 
     def test_Given_user_aws_config_has_a_profile__Then_boto3_still_sees_it(
         self, user_config_file_with_no_other_sign_in: Path
