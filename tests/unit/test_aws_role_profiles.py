@@ -23,8 +23,9 @@ class TestCallerCredentialsSetting:
     """
 
     @pytest.fixture(autouse=True)
-    def _setup(self, faker: Faker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def _setup(self, faker: Faker, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self.faker = faker
+        self.mocker = mocker
         self.monkeypatch = monkeypatch
         self.user_config_file = tmp_path / "user-aws-config"
         self.user_config_file.touch()
@@ -37,6 +38,13 @@ class TestCallerCredentialsSetting:
         monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
         monkeypatch.delenv("AWS_WEB_IDENTITY_TOKEN_FILE", raising=False)
         monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+    def _sign_in_without_profile(self, *, method: str) -> None:
+        _ = self.mocker.patch.object(
+            boto3.Session,
+            boto3.Session.get_credentials.__name__,
+            return_value=Credentials(self.faker.pystr(), self.faker.pystr(), method=method),
+        )
 
     def test_Given_signed_in_through_environment_keys__Then_profile_takes_credentials_from_environment(self) -> None:
         self.monkeypatch.setenv("AWS_ACCESS_KEY_ID", self.faker.pystr())
@@ -58,15 +66,9 @@ class TestCallerCredentialsSetting:
         assert setting == {"source_profile": user_profile}
 
     def test_Given_signed_in_without_a_profile_in_a_way_no_profile_can_refer_to__Then_error_names_the_sign_in_method(
-        self, mocker: MockerFixture
+        self,
     ) -> None:
-        _ = mocker.patch.object(
-            boto3.Session,
-            boto3.Session.get_credentials.__name__,
-            return_value=Credentials(
-                self.faker.pystr(), self.faker.pystr(), method=AssumeRoleWithWebIdentityProvider.METHOD
-            ),
-        )
+        self._sign_in_without_profile(method=AssumeRoleWithWebIdentityProvider.METHOD)
 
         with pytest.raises(
             UnsupportedCallerCredentialsError, match=re.escape(AssumeRoleWithWebIdentityProvider.METHOD)
@@ -83,13 +85,9 @@ class TestCallerCredentialsSetting:
         ],
     )
     def test_Given_signed_in_through_role_of_the_machine__Then_profile_takes_credentials_from_that_role(
-        self, mocker: MockerFixture, method: str, credential_source: str
+        self, method: str, credential_source: str
     ) -> None:
-        _ = mocker.patch.object(
-            boto3.Session,
-            boto3.Session.get_credentials.__name__,
-            return_value=Credentials(self.faker.pystr(), self.faker.pystr(), method=method),
-        )
+        self._sign_in_without_profile(method=method)
 
         setting = _caller_credentials_setting(boto3.Session())
 
