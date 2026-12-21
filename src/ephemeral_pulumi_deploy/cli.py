@@ -158,7 +158,8 @@ def run_cli(
         response = stack.refresh(on_output=print)
     else:  # plan only
         # TODO: Make use of this feature to guarantee the plan is what is actually executed https://www.pulumi.com/blog/announcing-public-preview-update-plans/
-        response = stack.preview(**up_and_preview_kwargs, refresh=args.refresh)
+        with _role_profiles_for(AwsRoleKind.PREVIEW, aws_profile_roles=aws_profile_roles):
+            response = stack.preview(**up_and_preview_kwargs, refresh=args.refresh)
 
     response_str = result_to_str(response)
     logger.info(response_str)
