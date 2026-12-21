@@ -87,8 +87,11 @@ class AwsRoleProfilesTests:
             return_value=Credentials(self.faker.pystr(), self.faker.pystr(), method=method),
         )
 
+    def _scoped_config_of(self, profile: str) -> dict[str, str]:
+        return botocore.session.Session(profile=profile).get_scoped_config()
+
     def _credential_setting_of(self, profile: str) -> dict[str, str]:
-        scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
+        scoped_config = self._scoped_config_of(profile)
         return {key: scoped_config[key] for key in ("credential_source", "source_profile") if key in scoped_config}
 
     def _enter_with_any_profiles(self) -> None:
@@ -106,7 +109,7 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         with aws_role_profiles({profile: role_arn}):
             available_profiles = boto3.Session().available_profiles
             assert profile in available_profiles
-            scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
+            scoped_config = self._scoped_config_of(profile)
             credential_setting = self._credential_setting_of(profile)
 
         assert scoped_config["role_arn"] == role_arn
@@ -181,7 +184,7 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         )
 
         with aws_role_profiles({profile: role_arn}):
-            scoped_config = botocore.session.Session(profile=profile).get_scoped_config()
+            scoped_config = self._scoped_config_of(profile)
 
         assert scoped_config["role_arn"] == role_arn
 
@@ -233,8 +236,8 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         first_role_arn, second_role_arn = _random_role_arn(self.faker), _random_role_arn(self.faker)
 
         with aws_role_profiles({first_profile: first_role_arn, second_profile: second_role_arn}):
-            first_config = botocore.session.Session(profile=first_profile).get_scoped_config()
-            second_config = botocore.session.Session(profile=second_profile).get_scoped_config()
+            first_config = self._scoped_config_of(first_profile)
+            second_config = self._scoped_config_of(second_profile)
 
         assert first_config["role_arn"] == first_role_arn
         assert second_config["role_arn"] == second_role_arn
