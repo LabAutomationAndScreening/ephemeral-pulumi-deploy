@@ -187,3 +187,23 @@ class TestAwsRoleProfiles:
             assert "AWS_CONFIG_FILE" in os.environ
 
         assert "AWS_CONFIG_FILE" not in os.environ
+
+    def test_Given_aws_config_file_was_set__When_block_raises__Then_it_is_set_back(
+        self, user_config_file_with_no_other_sign_in: Path
+    ) -> None:
+        class ArbitraryError(Exception):
+            pass
+
+        config_file_inside = ""
+
+        def raise_inside_context() -> None:
+            nonlocal config_file_inside
+            with aws_role_profiles({self.faker.word(): _random_role_arn(self.faker)}):
+                config_file_inside = os.environ["AWS_CONFIG_FILE"]
+                raise ArbitraryError
+
+        with pytest.raises(ArbitraryError):  # noqa: PT011 # defined only for this test, so its type is the whole assertion
+            raise_inside_context()
+
+        assert config_file_inside != str(user_config_file_with_no_other_sign_in)
+        assert os.environ["AWS_CONFIG_FILE"] == str(user_config_file_with_no_other_sign_in)

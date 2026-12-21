@@ -47,8 +47,10 @@ def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
     )
     original_config_file = os.environ.get("AWS_CONFIG_FILE")
     os.environ["AWS_CONFIG_FILE"] = str(config_file)
-    yield
-    if original_config_file is None:
-        del os.environ["AWS_CONFIG_FILE"]
-    else:
-        os.environ["AWS_CONFIG_FILE"] = original_config_file
+    try:
+        yield
+    finally:
+        if original_config_file is None:
+            del os.environ["AWS_CONFIG_FILE"]
+        else:
+            os.environ["AWS_CONFIG_FILE"] = original_config_file
