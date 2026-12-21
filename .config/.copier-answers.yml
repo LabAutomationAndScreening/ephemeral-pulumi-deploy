@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier
-_commit: v0.0.97
+_commit: v0.0.97-1-gae642977
 _src_path: gh:LabAutomationAndScreening/copier-python-package-template
 configure_python_asyncio: false
 configure_vcrpy: false
@@ -23,7 +23,7 @@ python_version: 3.12.7
 repo_name: ephemeral-pulumi-deploy
 repo_names_for_codespaces_read_permissions: ''
 repo_org_name: LabAutomationAndScreening
-ssh_port_number: 54296
+ssh_port_number: 28721
 use_codecov: true
 use_windows_in_ci: false
 use_windows_in_exe_ci: false
