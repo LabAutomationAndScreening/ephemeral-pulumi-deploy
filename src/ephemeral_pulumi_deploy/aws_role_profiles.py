@@ -62,6 +62,7 @@ def _config_with_role_profiles(
 ) -> configparser.RawConfigParser:
     credentials_setting = _caller_credentials_setting(boto3.Session())
     config = _user_aws_config(user_config_file)
+    # TODO: copy the caller profile's connection settings (ca_bundle, endpoint_url, services), which the AWS SDK doesn't read through source_profile. Until then, set AWS_CA_BUNDLE, AWS_ENDPOINT_URL or AWS_ENDPOINT_URL_<SERVICE> instead.
     for profile, role_arn in profile_role_arns.items():
         config[f"profile {profile}"] = {
             "role_arn": role_arn,
@@ -80,6 +81,20 @@ def _set_aws_config_file(config_file: str | None) -> None:
 
 @contextmanager
 def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
+    """Make named AWS profiles that assume the given roles available to every process started in this context.
+
+    Pulumi saves a provider's inputs in the stack's state and reports an update when they change. When previews
+    and deploys need different roles, a provider that names only a profile keeps the same inputs, and the role
+    behind that profile is chosen here instead. Wrap the whole Pulumi command, not just the program, because a
+    destroy does not run the program.
+
+    Each profile assumes its role from the caller's own credentials, with the session named pulumi. The user's
+    AWS config (AWS_CONFIG_FILE, else ~/.aws/config) stays available, except that a profile of the same name is
+    replaced. AWS_CONFIG_FILE points at a temporary copy until the context ends, then goes back to what it was.
+
+    Raises UnsupportedCallerCredentialsError when the caller's credentials come from somewhere a profile can't
+    refer to, and botocore's NoCredentialsError when there are none.
+    """
     original_config_file = os.environ.get("AWS_CONFIG_FILE")
     config = _config_with_role_profiles(profile_role_arns, user_config_file=original_config_file)
     with tempfile.TemporaryDirectory() as config_dir:
