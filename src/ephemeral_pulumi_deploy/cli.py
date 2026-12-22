@@ -132,6 +132,7 @@ def _run_action(
         missing_stack_means_nothing_to_destroy=args.ignore_missing_stack,
     )
 
+    # TODO: consider one enum for the chosen action, used here and in _role_kind_for. Until then, both must check the flags in the same order, or an action silently runs under the wrong role.
     if args.cancel:
         stack.cancel()
         logger.info("Stack update cancelled.")
