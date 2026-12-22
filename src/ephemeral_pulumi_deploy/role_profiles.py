@@ -62,6 +62,7 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
 def _read_aws_file(file: str | None, *, default: str) -> configparser.RawConfigParser:
     if file is None:
         file = default
+    # TODO: consider os.path.expanduser, as botocore uses. It leaves a ~ that it can't expand alone, where pathlib raises RuntimeError.
     parser = configparser.RawConfigParser()
     _ = parser.read(Path(os.path.expandvars(file)).expanduser())
     return parser
