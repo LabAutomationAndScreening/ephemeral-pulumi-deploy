@@ -28,7 +28,7 @@ _ROLE_SESSION_NAME = "pulumi"
 class UnsupportedCallerCredentialsError(Exception):
     def __init__(self, *, method: str):
         super().__init__(
-            f"The AWS credentials in use come from '{method}', which a generated role profile can't refer to. Sign in through a named AWS profile or the AWS_ACCESS_KEY_ID environment variables instead."
+            f"The AWS credentials in use come from '{method}', which a generated role profile can't refer to. Sign in through a named AWS profile (with AWS_WEB_IDENTITY_TOKEN_FILE unset) or the AWS_ACCESS_KEY_ID environment variables instead."
         )
 
 
