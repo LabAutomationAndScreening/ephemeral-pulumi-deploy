@@ -555,7 +555,7 @@ class TestGivenAwsProfileRoles:
     def test_When_action_starts_no_provider__Then_role_profiles_are_never_requested(
         self, action_flag: str, stack_method: str
     ):
-        stack_method_spy = self.mocker.patch.object(Stack, stack_method, autospec=True, return_value={})
+        stack_method_spy = self.mocker.patch.object(Stack, stack_method, autospec=True)
         _ = self.mocker.patch.object(
             cli_module, cli_module.get_stack.__name__, autospec=True, return_value=_select_stack(self.mocker)
         )
