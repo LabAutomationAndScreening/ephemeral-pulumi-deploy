@@ -251,6 +251,14 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         assert first_config["role_arn"] == first_role_arn
         assert second_config["role_arn"] == second_role_arn
 
+    def test_Given_profile_name_has_every_kind_of_allowed_character__Then_boto3_sees_it(self) -> None:
+        profile = f"{self.faker.word()}-{self.faker.word().upper()}_{self.faker.word()}.{self.faker.random_digit()}"
+
+        with aws_role_profiles({profile: random_role_arn(self.faker)}):
+            available_profiles = boto3.Session().available_profiles
+
+        assert profile in available_profiles
+
     def test_Given_no_profiles__Then_boto3_sees_only_the_user_profiles(self) -> None:
         user_profile = self._write_config_with_a_profile(self.user_config_file)
 
@@ -379,3 +387,20 @@ class TestWhenEntering(AwsRoleProfilesTests):
     ) -> None:
         with pytest.raises(UnusableRoleProfileNameError, match=r"'default'.*profile in use"):
             self._enter_with_profile("default")
+
+    @pytest.mark.parametrize(
+        "character",
+        [
+            pytest.param("#", id="hash-starts-a-comment-in-the-aws-sdk-for-go"),
+            pytest.param(";", id="semicolon-starts-a-comment-in-the-aws-sdk-for-go"),
+            pytest.param(" ", id="space-makes-botocore-ignore-the-section"),
+            pytest.param("\n", id="newline-ends-the-section-header"),
+        ],
+    )
+    def test_Given_profile_name_has_a_character_that_breaks_its_section_header__Then_error_names_it_and_the_allowed_characters(
+        self, character: str
+    ) -> None:
+        profile = f"{self.faker.word()}{character}{self.faker.word()}"
+
+        with pytest.raises(UnusableRoleProfileNameError, match=rf"'{re.escape(profile)}'.*only ASCII letters, digits"):
+            self._enter_with_profile(profile)

@@ -1,5 +1,6 @@
 import configparser
 import os
+import re
 import tempfile
 from collections.abc import Generator
 from collections.abc import Iterable
@@ -68,6 +69,13 @@ def _reject_unusable_names(profile_names: Iterable[str], *, profile_in_use: str)
     # stripped because the AWS SDK for Go, which the Pulumi AWS providers use, reads [ name ] as [name]
     names_in_credentials_file = {section.strip() for section in credentials.sections()}
     for profile in profile_names:
+        # The AWS SDK for Go cuts a section header at # or ; and gives that profile's role to the section before it.
+        # A space can't be allowed either: botocore then needs the name in quotes, which Go reads as part of the name.
+        if re.fullmatch(r"[A-Za-z0-9._-]+", profile) is None:
+            raise UnusableRoleProfileNameError(
+                profile=profile,
+                reason="a name can have only ASCII letters, digits, '-', '_' and '.', because AWS SDKs disagree on how to read others.",
+            )
         if profile == profile_in_use:
             raise UnusableRoleProfileNameError(
                 profile=profile,
@@ -96,7 +104,6 @@ def _config_with_role_profiles(
     config = _read_aws_file(user_config_file, default="~/.aws/config")
     # TODO: copy the caller profile's connection settings (ca_bundle, endpoint_url, services), which the AWS SDK doesn't read through source_profile. Until then, set AWS_CA_BUNDLE, AWS_ENDPOINT_URL or AWS_ENDPOINT_URL_<SERVICE> instead.
     # TODO: consider rejecting a profile name found in the source_profile chain of the caller's own profile. Replacing it drops the credentials that chain ends in, so botocore then fails with InfiniteLoopConfigError.
-    # TODO: consider quoting profile names in section headers (e.g. [profile "my profile"]). botocore ignores an unquoted header with a space in the name, so such a profile isn't found.
     for profile, role_arn in profile_role_arns.items():
         config[f"profile {profile}"] = {
             "role_arn": role_arn,
@@ -132,7 +139,8 @@ def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
 
     Raises UnusableRoleProfileNameError when one of the profiles is named after the profile in use, because code that
     names no profile would then assume the role too, or after a section of the shared credentials file, because AWS
-    SDKs would let that section override the generated profile, role included.
+    SDKs would let that section override the generated profile, role included. A name with anything but ASCII letters,
+    digits, '-', '_' and '.' raises it too.
     """
     original_config_file = os.environ.get("AWS_CONFIG_FILE")
     config = _config_with_role_profiles(profile_role_arns, user_config_file=original_config_file)
