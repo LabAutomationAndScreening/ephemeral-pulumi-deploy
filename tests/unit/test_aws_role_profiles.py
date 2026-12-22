@@ -15,6 +15,7 @@ from faker import Faker
 from pytest_mock import MockerFixture
 
 from ephemeral_pulumi_deploy import UnsupportedCallerCredentialsError
+from ephemeral_pulumi_deploy import UnusableRoleProfileNameError
 from ephemeral_pulumi_deploy import aws_role_profiles
 from ephemeral_pulumi_deploy.role_profiles import _ROLE_SESSION_NAME
 from tests.unit.aws_helpers import isolate_aws_sign_in
@@ -79,6 +80,10 @@ class AwsRoleProfilesTests:
 
     def _enter_with_any_profiles(self) -> None:
         with aws_role_profiles(self._any_profile_role_arns()):
+            pass
+
+    def _enter_with_profile(self, profile: str) -> None:
+        with aws_role_profiles({profile: random_role_arn(self.faker)}):
             pass
 
 
@@ -157,23 +162,44 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
 
         assert profile in available_profiles
 
-    def test_Given_user_aws_config_has_a_profile_of_the_same_name__Then_boto3_sees_the_given_role(
+    def test_Given_user_aws_config_has_a_profile_of_the_same_name__Then_boto3_sees_only_the_generated_settings(
         self, user_config_file_with_no_other_sign_in: Path
     ) -> None:
         profile = self.faker.word()
         role_arn = random_role_arn(self.faker)
+        leftover_setting = self.faker.word()
         _ = user_config_file_with_no_other_sign_in.write_text(
-            f"[profile {profile}]\nrole_arn = {random_role_arn(self.faker)}\n"
+            f"[profile {profile}]\nrole_arn = {random_role_arn(self.faker)}\n{leftover_setting} = {self.faker.pystr()}\n"
         )
+        assert leftover_setting in self._scoped_config_of(profile)
 
         with aws_role_profiles({profile: role_arn}):
             scoped_config = self._scoped_config_of(profile)
 
         assert scoped_config["role_arn"] == role_arn
+        assert leftover_setting not in scoped_config
 
     def test_Given_signed_in_through_named_profile__Then_generated_profile_takes_credentials_from_it(self) -> None:
         user_profile = self._sign_in_through_profile()
         profile = self.faker.unique.word()
+
+        with aws_role_profiles({profile: random_role_arn(self.faker)}):
+            credential_setting = self._credential_setting_of(profile)
+
+        assert credential_setting == {"source_profile": user_profile}
+
+    def test_Given_signed_in_through_profile_in_shared_credentials_file__Then_generated_profile_takes_credentials_from_it(
+        self, tmp_path: Path
+    ) -> None:
+        profile, user_profile = self.faker.unique.word(), self.faker.unique.word()
+        credentials_file = tmp_path / self.faker.word()
+        _ = credentials_file.write_text(
+            f"[{user_profile}]\naws_access_key_id = {self.faker.pystr()}\naws_secret_access_key = {self.faker.pystr()}\n"
+        )
+        self.monkeypatch.delenv("AWS_ACCESS_KEY_ID")
+        self.monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
+        self.monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(credentials_file))
+        self.monkeypatch.setenv("AWS_PROFILE", user_profile)
 
         with aws_role_profiles({profile: random_role_arn(self.faker)}):
             credential_setting = self._credential_setting_of(profile)
@@ -311,3 +337,33 @@ class TestWhenEntering(AwsRoleProfilesTests):
 
         with pytest.raises(NoCredentialsError):  # noqa: PT011 # botocore's message is fixed, so the type is the whole assertion
             self._enter_with_any_profiles()
+
+    @pytest.mark.parametrize(
+        "header",
+        [
+            pytest.param("[{profile}]", id="usual-header"),
+            pytest.param("[ {profile} ]", id="padded-header-the-aws-sdk-for-go-trims"),
+        ],
+    )
+    def test_Given_shared_credentials_file_has_a_section_of_the_same_name__Then_error_names_the_profile_and_the_credentials_file(
+        self, header: str, tmp_path: Path
+    ) -> None:
+        profile = self.faker.word()
+        credentials_file = tmp_path / self.faker.word()
+        _ = credentials_file.write_text(f"{header.format(profile=profile)}\nrole_arn = {random_role_arn(self.faker)}\n")
+        self.monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(credentials_file))
+
+        with pytest.raises(UnusableRoleProfileNameError, match=rf"'{re.escape(profile)}'.*credentials file"):
+            self._enter_with_profile(profile)
+
+    def test_Given_default_shared_credentials_file_has_a_section_of_the_same_name__Then_error_names_the_profile_and_the_credentials_file(
+        self,
+    ) -> None:
+        profile = self.faker.word()
+        credentials_file = Path("~/.aws/credentials").expanduser()
+        credentials_file.parent.mkdir(parents=True)
+        _ = credentials_file.write_text(f"[{profile}]\nrole_arn = {random_role_arn(self.faker)}\n")
+        self.monkeypatch.delenv("AWS_SHARED_CREDENTIALS_FILE")
+
+        with pytest.raises(UnusableRoleProfileNameError, match=rf"'{re.escape(profile)}'.*credentials file"):
+            self._enter_with_profile(profile)

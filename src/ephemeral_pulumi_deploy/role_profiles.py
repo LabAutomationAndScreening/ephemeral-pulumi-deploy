@@ -2,6 +2,7 @@ import configparser
 import os
 import tempfile
 from collections.abc import Generator
+from collections.abc import Iterable
 from collections.abc import Mapping
 from contextlib import contextmanager
 from enum import StrEnum
@@ -30,6 +31,11 @@ class UnsupportedCallerCredentialsError(Exception):
         )
 
 
+class UnusableRoleProfileNameError(Exception):
+    def __init__(self, *, profile: str, reason: str):
+        super().__init__(f"A role profile can't be named '{profile}': {reason}")
+
+
 def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
     credentials = session.get_credentials()
     if credentials is None:
@@ -49,12 +55,24 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
     return {"source_profile": session.profile_name}
 
 
-def _user_aws_config(config_file: str | None) -> configparser.RawConfigParser:
-    if config_file is None:
-        config_file = "~/.aws/config"
-    config = configparser.RawConfigParser()
-    _ = config.read(Path(os.path.expandvars(config_file)).expanduser())
-    return config
+def _read_aws_file(file: str | None, *, default: str) -> configparser.RawConfigParser:
+    if file is None:
+        file = default
+    parser = configparser.RawConfigParser()
+    _ = parser.read(Path(os.path.expandvars(file)).expanduser())
+    return parser
+
+
+def _reject_names_in_credentials_file(profile_names: Iterable[str]) -> None:
+    credentials = _read_aws_file(os.environ.get("AWS_SHARED_CREDENTIALS_FILE"), default="~/.aws/credentials")
+    # stripped because the AWS SDK for Go, which the Pulumi AWS providers use, reads [ name ] as [name]
+    names_in_credentials_file = {section.strip() for section in credentials.sections()}
+    for profile in profile_names:
+        if profile in names_in_credentials_file:
+            raise UnusableRoleProfileNameError(
+                profile=profile,
+                reason="the shared AWS credentials file has a section of that name, whose settings would override the generated profile's. Rename or remove that section, or choose another name.",
+            )
 
 
 def _write_config(config: configparser.RawConfigParser, *, directory: Path) -> Path:
@@ -67,8 +85,9 @@ def _write_config(config: configparser.RawConfigParser, *, directory: Path) -> P
 def _config_with_role_profiles(
     profile_role_arns: Mapping[str, str], *, user_config_file: str | None
 ) -> configparser.RawConfigParser:
+    _reject_names_in_credentials_file(profile_role_arns)
     credentials_setting = _caller_credentials_setting(boto3.Session())
-    config = _user_aws_config(user_config_file)
+    config = _read_aws_file(user_config_file, default="~/.aws/config")
     # TODO: copy the caller profile's connection settings (ca_bundle, endpoint_url, services), which the AWS SDK doesn't read through source_profile. Until then, set AWS_CA_BUNDLE, AWS_ENDPOINT_URL or AWS_ENDPOINT_URL_<SERVICE> instead.
     # TODO: consider rejecting (or preserving under an internal name) a profile name that matches the caller's own profile or one in its source_profile chain. Replacing it drops credentials kept in the AWS config file, so botocore then fails with InfiniteLoopConfigError.
     # TODO: consider quoting profile names in section headers (e.g. [profile "my profile"]). botocore ignores an unquoted header with a space in the name, so such a profile isn't found.
@@ -100,9 +119,12 @@ def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
     Each profile assumes its role from the caller's own credentials, with the session named pulumi. The user's
     AWS config (AWS_CONFIG_FILE, else ~/.aws/config) stays available, except that a profile of the same name is
     replaced. AWS_CONFIG_FILE points at a temporary copy until the context ends, then goes back to what it was.
+    The shared credentials file (AWS_SHARED_CREDENTIALS_FILE, else ~/.aws/credentials) stays in use as it is.
 
     Raises UnsupportedCallerCredentialsError when the caller's credentials come from somewhere a profile can't
-    refer to, and botocore's NoCredentialsError when there are none.
+    refer to, and botocore's NoCredentialsError when there are none. Raises UnusableRoleProfileNameError when the
+    shared credentials file has a section named after one of the profiles, because AWS SDKs would let that section
+    override the generated profile, role included.
     """
     original_config_file = os.environ.get("AWS_CONFIG_FILE")
     config = _config_with_role_profiles(profile_role_arns, user_config_file=original_config_file)
