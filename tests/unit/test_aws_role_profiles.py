@@ -367,3 +367,15 @@ class TestWhenEntering(AwsRoleProfilesTests):
 
         with pytest.raises(UnusableRoleProfileNameError, match=rf"'{re.escape(profile)}'.*credentials file"):
             self._enter_with_profile(profile)
+
+    def test_Given_signed_in_through_profile_of_the_same_name__Then_error_names_it_as_the_profile_in_use(self) -> None:
+        user_profile = self._sign_in_through_profile()
+
+        with pytest.raises(UnusableRoleProfileNameError, match=rf"'{re.escape(user_profile)}'.*profile in use"):
+            self._enter_with_profile(user_profile)
+
+    def test_Given_signed_in_without_selecting_a_profile_and_role_profile_named_default__Then_error_names_it_as_the_profile_in_use(
+        self,
+    ) -> None:
+        with pytest.raises(UnusableRoleProfileNameError, match=r"'default'.*profile in use"):
+            self._enter_with_profile("default")
