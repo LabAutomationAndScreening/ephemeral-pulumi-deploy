@@ -924,10 +924,11 @@ wheels = [
 
 [[package]]
 name = "ephemeral-pulumi-deploy"
-version = "0.0.9"
+version = "0.0.10"
 source = { editable = "." }
 dependencies = [
     { name = "boto3" },
+    { name = "botocore" },
     { name = "pulumi" },
     { name = "pulumi-aws" },
     { name = "pulumi-aws-native" },
@@ -951,6 +952,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.43.103" },
+    { name = "botocore", specifier = ">=1.43.103" },
     { name = "pulumi", specifier = ">=3.265.0" },
     { name = "pulumi-aws", specifier = ">=7.48.0" },
     { name = "pulumi-aws-native", specifier = ">=1.81.0" },

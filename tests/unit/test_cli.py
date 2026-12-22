@@ -2,7 +2,9 @@ import json
 import logging
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import ANY
+from unittest.mock import DEFAULT
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -19,7 +21,10 @@ from pytest_mock import MockerFixture
 
 import ephemeral_pulumi_deploy.cli as cli_module
 import ephemeral_pulumi_deploy.utils as utils_module
-from ephemeral_pulumi_deploy.cli import run_cli
+from ephemeral_pulumi_deploy import AwsRoleKind
+from ephemeral_pulumi_deploy import run_cli
+from tests.unit.aws_helpers import isolate_aws_sign_in
+from tests.unit.aws_helpers import random_role_arn
 
 arbitrary_stack_name = str(uuid4())
 ARGPARSE_USAGE_ERROR_EXIT_CODE = 2
@@ -453,3 +458,113 @@ class TestGivenNoStackWithRequestedName:
         assert len(info_messages) == 1
         assert arbitrary_stack_name in info_messages[0]
         self.create_or_select_stack_spy.assert_not_called()
+
+
+class TestGivenAwsProfileRoles:
+    @pytest.fixture(autouse=True)
+    def _setup(self, faker: Faker, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        self.faker = faker
+        self.mocker = mocker
+        _ = isolate_aws_sign_in(monkeypatch=monkeypatch, tmp_path=tmp_path)
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
+
+    def _record_profiles_seen_by(self, stack_method: str) -> list[list[str]]:
+        profiles_seen: list[list[str]] = []
+
+        def record_profiles(*_: object, **__: object) -> object:
+            profiles_seen.append(boto3.Session().available_profiles)
+            return DEFAULT
+
+        _ = self.mocker.patch.object(Stack, stack_method, autospec=True, side_effect=record_profiles)
+        return profiles_seen
+
+    def _record_profiles_seen_while_loading_stack(self) -> list[list[str]]:
+        stack = _select_stack(self.mocker)
+        profiles_seen: list[list[str]] = []
+
+        def load(**_: object) -> Stack:
+            profiles_seen.append(boto3.Session().available_profiles)
+            return stack
+
+        _ = self.mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, side_effect=load)
+        return profiles_seen
+
+    @pytest.mark.parametrize(
+        ("action_flags", "stack_method", "role_kind"),
+        [
+            pytest.param(["--up"], Stack.up.__name__, AwsRoleKind.DEPLOY, id="up-changes-resources"),
+            pytest.param([], Stack.preview.__name__, AwsRoleKind.PREVIEW, id="preview-only-reads"),
+            pytest.param(
+                ["--refresh"], Stack.refresh.__name__, AwsRoleKind.DEPLOY, id="refresh-without-preview-rewrites-state"
+            ),
+            pytest.param(
+                ["--preview", "--refresh"],
+                Stack.preview.__name__,
+                AwsRoleKind.PREVIEW,
+                id="preview-with-refresh-only-reads",
+            ),
+        ],
+    )
+    def test_When_action_runs__Then_stack_loading_and_its_pulumi_command_run_inside_the_role_profiles_for_that_action(
+        self, action_flags: list[str], stack_method: str, role_kind: AwsRoleKind
+    ):
+        profile = self.faker.word()
+        profiles_seen_while_loading_stack = self._record_profiles_seen_while_loading_stack()
+        profiles_seen_by_pulumi = self._record_profiles_seen_by(stack_method)
+        _ = self.mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, *action_flags])
+        aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
+
+        run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
+
+        aws_profile_roles.assert_called_once_with(role_kind)
+        assert profiles_seen_by_pulumi == [[profile]]
+        assert profiles_seen_while_loading_stack == [[profile]]
+
+    @pytest.mark.parametrize(
+        "action_flags",
+        [
+            pytest.param(["--destroy"], id="destroy-alone"),
+            pytest.param(["--destroy", "--outputs"], id="destroy-with-outputs-still-destroys-before-printing"),
+        ],
+    )
+    def test_When_destroy__Then_stack_loading_and_destroy_run_inside_the_deploy_role_profiles(
+        self, action_flags: list[str]
+    ):
+        profile = self.faker.word()
+        profiles_seen_while_loading_stack = self._record_profiles_seen_while_loading_stack()
+        profiles_seen_by_destroy = self._record_profiles_seen_by(Stack.destroy.__name__)
+        _ = self.mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, *action_flags])
+        aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
+
+        with pytest.raises(SystemExit, match="0") as exc_info:
+            run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
+
+        assert exc_info.value.code == 0
+        aws_profile_roles.assert_called_once_with(AwsRoleKind.DEPLOY)
+        assert profiles_seen_by_destroy == [[profile]]
+        assert profiles_seen_while_loading_stack == [[profile]]
+
+    @pytest.mark.parametrize(
+        ("action_flag", "stack_method"),
+        [
+            pytest.param("--cancel", Stack.cancel.__name__, id="cancel-only-unlocks-the-stack"),
+            pytest.param("--outputs", Stack.outputs.__name__, id="outputs-only-read-saved-state"),
+        ],
+    )
+    def test_When_action_starts_no_provider__Then_role_profiles_are_never_requested(
+        self, action_flag: str, stack_method: str
+    ):
+        stack_method_spy = self.mocker.patch.object(Stack, stack_method, autospec=True)
+        _ = self.mocker.patch.object(
+            cli_module, cli_module.get_stack.__name__, autospec=True, return_value=_select_stack(self.mocker)
+        )
+        _ = self.mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, action_flag])
+        aws_profile_roles = MagicMock(return_value={self.faker.word(): random_role_arn(self.faker)})
+
+        with pytest.raises(SystemExit, match="0") as exc_info:
+            run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
+
+        assert exc_info.value.code == 0
+        stack_method_spy.assert_called_once()
+        aws_profile_roles.assert_not_called()
