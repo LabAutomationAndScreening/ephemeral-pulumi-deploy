@@ -196,6 +196,7 @@ def run_cli(
 
     try:
         custom_exit_code = os.environ["CUSTOM_PULUMI_OPERATION_EXIT_CODE"]
+        # TODO: consider isdecimal(). isnumeric() also accepts characters that int() rejects, such as a superscript 2, which ends in a bare ValueError instead of the message below.
         if not custom_exit_code.isnumeric():
             raise NotImplementedError(f"Exit codes should always be set to integers, but received {custom_exit_code}")
         print(  # noqa: T201 # TODO: figure out a way to log this that also shows up in stdout in CI
