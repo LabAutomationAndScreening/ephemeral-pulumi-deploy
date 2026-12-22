@@ -1,3 +1,4 @@
+import configparser
 import os
 import pickle
 import re
@@ -360,6 +361,17 @@ class TestWhenEntering(AwsRoleProfilesTests):
         self.monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(credentials_file))
 
         with pytest.raises(UnusableRoleProfileNameError, match=rf"'{re.escape(profile)}'.*credentials file"):
+            self._enter_with_profile(profile)
+
+    def test_Given_shared_credentials_file_has_the_defaults_section_of_configparser_and_role_profile_named_after_it__Then_error_names_the_profile_and_the_credentials_file(
+        self, tmp_path: Path
+    ) -> None:
+        profile = configparser.DEFAULTSECT
+        credentials_file = tmp_path / self.faker.word()
+        _ = credentials_file.write_text(f"[{profile}]\nrole_arn = {random_role_arn(self.faker)}\n")
+        self.monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(credentials_file))
+
+        with pytest.raises(UnusableRoleProfileNameError, match=rf"'{profile}'.*credentials file"):
             self._enter_with_profile(profile)
 
     def test_Given_default_shared_credentials_file_has_a_section_of_the_same_name__Then_error_names_the_profile_and_the_credentials_file(

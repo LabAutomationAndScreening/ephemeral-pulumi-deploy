@@ -86,6 +86,9 @@ def _reject_unusable_names(profile_names: Iterable[str], *, profile_in_use: str)
     credentials = _read_aws_file(os.environ.get("AWS_SHARED_CREDENTIALS_FILE"), default="~/.aws/credentials")
     # stripped because the AWS SDK for Go, which the Pulumi AWS providers use, reads [ name ] as [name]
     names_in_credentials_file = {section.strip() for section in credentials.sections()}
+    # configparser leaves a [DEFAULT] section out of sections(), but AWS SDKs can read it as a profile named DEFAULT
+    if len(credentials.defaults()) > 0:
+        names_in_credentials_file.add(credentials.default_section)
     for profile in profile_names:
         # The AWS SDK for Go cuts a section header at # or ; and gives that profile's role to the section before it.
         # A space can't be allowed either: botocore then needs the name in quotes, which Go reads as part of the name.
