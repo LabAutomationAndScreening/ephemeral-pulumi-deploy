@@ -25,6 +25,7 @@ class AwsRoleKind(StrEnum):
 _ROLE_SESSION_NAME = "pulumi"
 
 
+# TODO: consider defining __reduce__ on this error and UnusableRoleProfileNameError. Their keyword-only constructors make unpickling fail, so an error raised in a worker process reaches the parent as BrokenProcessPool instead of this message.
 class UnsupportedCallerCredentialsError(Exception):
     def __init__(self, *, method: str):
         super().__init__(
