@@ -140,6 +140,9 @@ def aws_role_profiles(profile_role_arns: Mapping[str, str]) -> Generator[None]:
     replaced. AWS_CONFIG_FILE points at a temporary copy until the context ends, then goes back to what it was.
     The shared credentials file (AWS_SHARED_CREDENTIALS_FILE, else ~/.aws/credentials) stays in use as it is.
 
+    Only the caller's credentials carry over to these profiles, not the other settings of the caller's own profile. A
+    provider that took its region from there needs AWS_REGION or a region of its own.
+
     AWS_CONFIG_FILE is shared by the whole process, so never let two of these contexts overlap, whether in threads or in
     asyncio tasks: the code in one could silently run with the roles of the other. Use separate processes instead.
 
