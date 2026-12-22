@@ -465,7 +465,7 @@ class TestGivenAwsProfileRoles:
     def _setup(self, faker: Faker, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self.faker = faker
         self.mocker = mocker
-        _ = isolate_aws_sign_in(monkeypatch, tmp_path)
+        _ = isolate_aws_sign_in(monkeypatch=monkeypatch, tmp_path=tmp_path)
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", faker.pystr())
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", faker.pystr())
 

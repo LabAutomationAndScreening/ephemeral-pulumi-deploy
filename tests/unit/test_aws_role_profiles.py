@@ -24,7 +24,7 @@ from tests.unit.aws_helpers import random_role_arn
 
 @pytest.fixture(autouse=True)
 def user_config_file_with_no_other_sign_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    return isolate_aws_sign_in(monkeypatch, tmp_path)
+    return isolate_aws_sign_in(monkeypatch=monkeypatch, tmp_path=tmp_path)
 
 
 class AwsRoleProfilesTests:

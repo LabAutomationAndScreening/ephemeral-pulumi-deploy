@@ -4,7 +4,7 @@ import pytest
 from faker import Faker
 
 
-def isolate_aws_sign_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def isolate_aws_sign_in(*, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     config_file = tmp_path / "user-aws-config"
     config_file.touch()
     monkeypatch.setenv("AWS_CONFIG_FILE", str(config_file))
