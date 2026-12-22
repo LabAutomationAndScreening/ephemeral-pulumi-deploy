@@ -54,6 +54,7 @@ def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:
             raise UnsupportedCallerCredentialsError(method=credentials.method)
     if session.profile_name not in session.available_profiles:
         raise UnsupportedCallerCredentialsError(method=credentials.method)
+    # TODO: consider refusing a caller signed in with `aws login`. The AWS SDK for Go rejects a source profile that holds only a login_session, so the stack loads but every AWS provider fails to configure. Until then, export keys with `aws configure export-credentials --format env`.
     return {"source_profile": session.profile_name}
 
 
