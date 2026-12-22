@@ -38,7 +38,7 @@ exclude_also =
     # Abstract methods inherently can't be hit
     @abstractmethod
 
-fail_under = 66
+fail_under = 86
 [html]
 directory = coverage-report-pytest
 
