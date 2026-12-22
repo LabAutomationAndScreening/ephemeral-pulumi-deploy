@@ -7,7 +7,9 @@ from collections.abc import Iterable
 from collections.abc import Mapping
 from contextlib import contextmanager
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
+from typing import Self
 
 import boto3
 from botocore.credentials import AssumeRoleWithWebIdentityProvider
@@ -26,17 +28,28 @@ class AwsRoleKind(StrEnum):
 ROLE_SESSION_NAME = "pulumi"
 
 
-# TODO: consider defining __reduce__ on this error and UnusableRoleProfileNameError. Their keyword-only constructors make unpickling fail, so an error raised in a worker process reaches the parent as BrokenProcessPool instead of this message.
 class UnsupportedCallerCredentialsError(Exception):
     def __init__(self, *, method: str):
         super().__init__(
             f"The AWS credentials in use come from '{method}', which a generated role profile can't refer to. Sign in through a named AWS profile (with AWS_WEB_IDENTITY_TOKEN_FILE unset) or the AWS_ACCESS_KEY_ID environment variables instead."
         )
+        self.method = method
+
+    # Unpickling calls the class with positional arguments, which the constructor refuses. In a worker process, that would
+    # hang a multiprocessing.Pool, or terminate the other workers of a ProcessPoolExecutor, instead of raising this error.
+    def __reduce__(self) -> tuple[partial[Self], tuple[()]]:
+        return partial(type(self), method=self.method), ()
 
 
 class UnusableRoleProfileNameError(Exception):
     def __init__(self, *, profile: str, reason: str):
         super().__init__(f"A role profile can't be named '{profile}': {reason}")
+        self.profile = profile
+        self.reason = reason
+
+    # needed for the same reason as in UnsupportedCallerCredentialsError
+    def __reduce__(self) -> tuple[partial[Self], tuple[()]]:
+        return partial(type(self), profile=self.profile, reason=self.reason), ()
 
 
 def _caller_credentials_setting(session: boto3.Session) -> dict[str, str]:

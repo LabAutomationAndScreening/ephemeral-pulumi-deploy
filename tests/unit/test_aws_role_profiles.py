@@ -1,4 +1,5 @@
 import os
+import pickle
 import re
 from pathlib import Path
 
@@ -401,3 +402,28 @@ class TestWhenEntering(AwsRoleProfilesTests):
 
         with pytest.raises(UnusableRoleProfileNameError, match=rf"'{re.escape(profile)}'.*only ASCII letters, digits"):
             self._enter_with_profile(profile)
+
+
+class TestWhenErrorIsPickledAndUnpickled:
+    @pytest.fixture(autouse=True)
+    def _setup(self, faker: Faker) -> None:
+        self.faker = faker
+
+    def _pickle_and_unpickle(self, error: Exception) -> object:
+        return pickle.loads(pickle.dumps(error))  # noqa: S301 # the data was pickled right here, so it is trusted
+
+    def test_Given_unsupported_caller_credentials_error__Then_type_and_message_are_kept(self) -> None:
+        error = UnsupportedCallerCredentialsError(method=self.faker.word())
+
+        unpickled = self._pickle_and_unpickle(error)
+
+        assert type(unpickled) is UnsupportedCallerCredentialsError
+        assert str(unpickled) == str(error)
+
+    def test_Given_unusable_role_profile_name_error__Then_type_and_message_are_kept(self) -> None:
+        error = UnusableRoleProfileNameError(profile=self.faker.word(), reason=self.faker.sentence())
+
+        unpickled = self._pickle_and_unpickle(error)
+
+        assert type(unpickled) is UnusableRoleProfileNameError
+        assert str(unpickled) == str(error)
