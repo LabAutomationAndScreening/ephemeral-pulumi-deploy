@@ -301,18 +301,15 @@ class TestWhenWrappedCodeRaises(AwsRoleProfilesTests):
         class ArbitraryError(Exception):
             pass
 
-        config_file_inside = ""
-
         def raise_from_wrapped_code() -> None:
-            nonlocal config_file_inside
             with aws_role_profiles(self._any_profile_role_arns()):
                 config_file_inside = os.environ["AWS_CONFIG_FILE"]
+                assert config_file_inside != str(user_config_file_with_no_other_sign_in)
                 raise ArbitraryError
 
         with pytest.raises(ArbitraryError):  # noqa: PT011 # defined only for this test, so its type is the whole assertion
             raise_from_wrapped_code()
 
-        assert config_file_inside != str(user_config_file_with_no_other_sign_in)
         assert os.environ["AWS_CONFIG_FILE"] == str(user_config_file_with_no_other_sign_in)
 
 
