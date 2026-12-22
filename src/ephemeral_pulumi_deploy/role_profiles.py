@@ -70,6 +70,8 @@ def _config_with_role_profiles(
     credentials_setting = _caller_credentials_setting(boto3.Session())
     config = _user_aws_config(user_config_file)
     # TODO: copy the caller profile's connection settings (ca_bundle, endpoint_url, services), which the AWS SDK doesn't read through source_profile. Until then, set AWS_CA_BUNDLE, AWS_ENDPOINT_URL or AWS_ENDPOINT_URL_<SERVICE> instead.
+    # TODO: consider rejecting (or preserving under an internal name) a profile name that matches the caller's own profile or one in its source_profile chain. Replacing it drops credentials kept in the AWS config file, so botocore then fails with InfiniteLoopConfigError.
+    # TODO: consider quoting profile names in section headers (e.g. [profile "my profile"]). botocore ignores an unquoted header with a space in the name, so such a profile isn't found.
     for profile, role_arn in profile_role_arns.items():
         config[f"profile {profile}"] = {
             "role_arn": role_arn,
