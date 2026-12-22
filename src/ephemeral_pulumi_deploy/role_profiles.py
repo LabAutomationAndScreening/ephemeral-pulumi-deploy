@@ -104,6 +104,7 @@ def _config_with_role_profiles(
     config = _read_aws_file(user_config_file, default="~/.aws/config")
     # TODO: copy the caller profile's connection settings (ca_bundle, endpoint_url, services), which the AWS SDK doesn't read through source_profile. Until then, set AWS_CA_BUNDLE, AWS_ENDPOINT_URL or AWS_ENDPOINT_URL_<SERVICE> instead.
     # TODO: consider rejecting a profile name found in the source_profile chain of the caller's own profile. Replacing it drops the credentials that chain ends in, so botocore then fails with InfiniteLoopConfigError.
+    # TODO: consider also removing a user section whose header differs from the generated one only in spaces, such as [profile  name]. The AWS SDK for Go merges the two, so leftover settings such as static keys or mfa_serial would apply to the generated profile.
     for profile, role_arn in profile_role_arns.items():
         config[f"profile {profile}"] = {
             "role_arn": role_arn,
