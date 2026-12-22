@@ -180,8 +180,8 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
         assert leftover_setting not in scoped_config
 
     def test_Given_signed_in_through_named_profile__Then_generated_profile_takes_credentials_from_it(self) -> None:
-        user_profile = self._sign_in_through_profile()
         profile = self.faker.unique.word()
+        user_profile = self._sign_in_through_profile()
 
         with aws_role_profiles({profile: random_role_arn(self.faker)}):
             credential_setting = self._credential_setting_of(profile)
@@ -209,11 +209,11 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
     def test_Given_signed_in_through_profile_that_configures_web_identity__Then_generated_profile_takes_credentials_from_it(
         self,
     ) -> None:
+        profile = self.faker.unique.word()
         user_profile = self._sign_in_through_profile()
         _ = self.user_config_file.write_text(
             f"[profile {user_profile}]\nrole_arn = {random_role_arn(self.faker)}\nweb_identity_token_file = {self.faker.file_path()}"
         )
-        profile = self.faker.unique.word()
 
         with aws_role_profiles({profile: random_role_arn(self.faker)}):
             credential_setting = self._credential_setting_of(profile)
@@ -232,8 +232,8 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
     def test_Given_signed_in_through_role_of_the_machine__Then_generated_profile_takes_credentials_from_that_role(
         self, method: str, credential_source: str
     ) -> None:
-        self._sign_in_without_profile(method=method)
         profile = self.faker.unique.word()
+        self._sign_in_without_profile(method=method)
 
         with aws_role_profiles({profile: random_role_arn(self.faker)}):
             credential_setting = self._credential_setting_of(profile)
