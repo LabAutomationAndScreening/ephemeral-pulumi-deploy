@@ -22,6 +22,7 @@ def isolate_aws_sign_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path
     monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", raising=False)
     monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # what ~ expands to on Windows, instead of HOME
     return config_file
 
 
