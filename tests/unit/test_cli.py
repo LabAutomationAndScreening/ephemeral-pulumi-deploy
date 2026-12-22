@@ -519,14 +519,21 @@ class TestGivenAwsProfileRoles:
         assert profiles_seen_by_pulumi == [[profile]]
         assert self.profiles_seen_while_loading_stack == [[profile]]
 
+    @pytest.mark.parametrize(
+        "action_flags",
+        [
+            pytest.param(["--destroy"], id="destroy-alone"),
+            pytest.param(["--destroy", "--outputs"], id="destroy-with-outputs-still-destroys-before-printing"),
+        ],
+    )
     def test_When_destroy__Then_stack_loading_and_destroy_run_inside_the_deploy_role_profiles(
-        self, mocker: MockerFixture
+        self, mocker: MockerFixture, action_flags: list[str]
     ):
         profile = self.faker.word()
         stack = _select_stack(mocker)
         profiles_seen_by_destroy = self._record_profiles_seen_by(mocker, Stack.destroy.__name__)
         _ = mocker.patch.object(cli_module, cli_module.get_stack.__name__, autospec=True, side_effect=self._load(stack))
-        _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, "--destroy"])
+        _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, *action_flags])
         aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
 
         with pytest.raises(SystemExit, match="0"):

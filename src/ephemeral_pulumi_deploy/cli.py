@@ -95,10 +95,10 @@ def _load_stack(
 def _role_kind_for(args: argparse.Namespace) -> AwsRoleKind | None:
     if args.cancel:
         return None
-    if args.outputs:
-        return None
     if args.destroy:
         return AwsRoleKind.DEPLOY
+    if args.outputs:
+        return None
     if args.up:
         return AwsRoleKind.DEPLOY
     if args.refresh:
