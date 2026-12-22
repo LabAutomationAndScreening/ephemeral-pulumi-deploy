@@ -17,7 +17,6 @@ from pytest_mock import MockerFixture
 from ephemeral_pulumi_deploy import UnsupportedCallerCredentialsError
 from ephemeral_pulumi_deploy import UnusableRoleProfileNameError
 from ephemeral_pulumi_deploy import aws_role_profiles
-from ephemeral_pulumi_deploy.role_profiles import _ROLE_SESSION_NAME
 from tests.unit.aws_helpers import isolate_aws_sign_in
 from tests.unit.aws_helpers import random_role_arn
 
@@ -101,7 +100,8 @@ class TestWhenWrappedCodeRuns(AwsRoleProfilesTests):
             credential_setting = self._credential_setting_of(profile)
 
         assert scoped_config["role_arn"] == role_arn
-        assert scoped_config["role_session_name"] == _ROLE_SESSION_NAME
+        # Retyped rather than imported, so that a change to the exported constant fails here.
+        assert scoped_config["role_session_name"] == "pulumi"
         assert credential_setting == {"credential_source": EnvProvider.CANONICAL_NAME}
 
     def test_Given_user_aws_config_has_a_profile__Then_boto3_still_sees_it(

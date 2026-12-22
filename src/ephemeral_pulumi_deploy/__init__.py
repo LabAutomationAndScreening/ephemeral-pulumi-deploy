@@ -1,6 +1,7 @@
 from . import cli
 from . import utils
 from .cli import run_cli
+from .role_profiles import ROLE_SESSION_NAME
 from .role_profiles import AwsRoleKind
 from .role_profiles import UnsupportedCallerCredentialsError
 from .role_profiles import UnusableRoleProfileNameError
@@ -13,6 +14,7 @@ from .utils import get_config
 from .utils import get_config_str
 
 __all__ = [
+    "ROLE_SESSION_NAME",
     "AwsRoleKind",
     "UnsupportedCallerCredentialsError",
     "UnusableRoleProfileNameError",

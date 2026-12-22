@@ -22,7 +22,8 @@ class AwsRoleKind(StrEnum):
     DEPLOY = "deploy"
 
 
-_ROLE_SESSION_NAME = "pulumi"
+# Exported because role trust policies outside this repo can require it (sts:RoleSessionName), so changing it can lock callers out.
+ROLE_SESSION_NAME = "pulumi"
 
 
 # TODO: consider defining __reduce__ on this error and UnusableRoleProfileNameError. Their keyword-only constructors make unpickling fail, so an error raised in a worker process reaches the parent as BrokenProcessPool instead of this message.
@@ -112,7 +113,7 @@ def _config_with_role_profiles(
     for profile, role_arn in profile_role_arns.items():
         config[f"profile {profile}"] = {
             "role_arn": role_arn,
-            "role_session_name": _ROLE_SESSION_NAME,
+            "role_session_name": ROLE_SESSION_NAME,
             **credentials_setting,
         }
     return config
