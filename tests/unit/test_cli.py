@@ -536,9 +536,10 @@ class TestGivenAwsProfileRoles:
         _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, *action_flags])
         aws_profile_roles = MagicMock(return_value={profile: random_role_arn(self.faker)})
 
-        with pytest.raises(SystemExit, match="0"):
+        with pytest.raises(SystemExit, match="0") as exc_info:
             run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
 
+        assert exc_info.value.code == 0
         aws_profile_roles.assert_called_once_with(AwsRoleKind.DEPLOY)
         assert profiles_seen_by_destroy == [[profile]]
         assert self.profiles_seen_while_loading_stack == [[profile]]
@@ -560,8 +561,9 @@ class TestGivenAwsProfileRoles:
         _ = mocker.patch.object(sys, "argv", new=["cli", "--stack", arbitrary_stack_name, action_flag])
         aws_profile_roles = MagicMock(return_value={self.faker.word(): random_role_arn(self.faker)})
 
-        with pytest.raises(SystemExit, match="0"):
+        with pytest.raises(SystemExit, match="0") as exc_info:
             run_cli(stack_config={}, pulumi_program=MagicMock(), aws_profile_roles=aws_profile_roles)
 
+        assert exc_info.value.code == 0
         stack_method_spy.assert_called_once()
         aws_profile_roles.assert_not_called()
